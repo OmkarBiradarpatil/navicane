@@ -1,8 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import {
-  Menu,
-  Bell,
-  User,
   FlaskConical,
   Wifi,
   Battery,
@@ -19,28 +16,22 @@ import {
   Clapperboard,
   Play,
   Square,
-  Home,
-  ShieldAlert,
-  MoreHorizontal,
   Check,
   RotateCcw,
-  Volume2,
   Trash2,
 } from 'lucide-react'
-import { useRouter } from '../../app/router.jsx'
+import { AppHeader, TabBar } from '../../components/ui/ui.jsx'
 import Esp32Graphic from './Esp32Graphic.jsx'
 import './virtual-lab.css'
 
 export default function VirtualDeviceLab() {
-  const { navigate } = useRouter()
-
   // --- Sensor States ---
   const [obstacleDistance, setObstacleDistance] = useState(120)
   const [fallDetected, setFallDetected] = useState(false)
   const [waterDetected, setWaterDetected] = useState(false)
   const [batteryLevel, setBatteryLevel] = useState(85)
 
-  // --- System Uptime State (Live ticking) ---
+  // --- System Uptime State (Live ticker) ---
   const [uptimeSeconds, setUptimeSeconds] = useState(1476) // starts at 00:24:36
 
   // --- Event Timeline State ---
@@ -102,7 +93,7 @@ export default function VirtualDeviceLab() {
         badgeClass,
         text,
       },
-      ...prev.slice(0, 49), // retain up to 50 events
+      ...prev.slice(0, 49),
     ])
   }, [])
 
@@ -160,7 +151,6 @@ export default function VirtualDeviceLab() {
       'vlab-timeline-badge-sos'
     )
 
-    // Voice announcement if speech synthesis is available
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel()
       const utterance = new SpeechSynthesisUtterance('Simulated SOS triggered. Emergency broadcast dispatched.')
@@ -314,80 +304,35 @@ export default function VirtualDeviceLab() {
   }
 
   return (
-    <div className="vlab-shell">
-      {/* 1. Top Application Bar */}
-      <header className="vlab-topbar">
-        <div className="vlab-topbar-left">
-          <button
-            type="button"
-            className="vlab-icon-btn"
-            aria-label="Open navigation menu"
-            onClick={() => navigate('/dashboard')}
-          >
-            <Menu size={22} />
-          </button>
-          <div className="vlab-topbar-brand" onClick={() => navigate('/dashboard')}>
-            {/* Walking silhouette logo */}
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FF6B00" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="13" cy="4" r="2" />
-              <path d="m9 20 3-6 3 1 2 5" />
-              <path d="m6 17 3-3 2-6-3-2-3 4" />
-              <path d="M17 14l2 6" stroke="#C2410C" strokeWidth="2.5" />
-            </svg>
-            <div>
-              <div className="vlab-brand-title">NAVICANE</div>
-              <div className="vlab-brand-subtitle">Assistive Navigation System</div>
-            </div>
-          </div>
-        </div>
+    <>
+      {/* 1. Existing Application Header */}
+      <AppHeader
+        title="Virtual Device Lab"
+        showBack={true}
+        right={
+          <span className="pill pill--warn" style={{ fontSize: 11, fontWeight: 700 }}>
+            Simulation Mode
+          </span>
+        }
+      />
 
-        <div className="vlab-topbar-right">
-          <div className="vlab-bell-wrapper">
-            <button
-              type="button"
-              className="vlab-icon-btn"
-              aria-label="Notifications"
-              onClick={() => navigate('/alerts')}
-            >
-              <Bell size={20} />
-            </button>
-            <span className="vlab-bell-dot" />
-          </div>
-          <button
-            type="button"
-            className="vlab-avatar-btn"
-            aria-label="User profile"
-            onClick={() => navigate('/profile')}
-          >
-            <User size={18} />
-          </button>
-        </div>
-      </header>
-
-      {/* 2. Main Page Content */}
-      <main className="vlab-container">
-        {/* Page Title & Simulation Mode Badge */}
-        <section className="vlab-page-header">
-          <div className="vlab-page-title-row">
-            <div className="vlab-page-title-left">
-              <FlaskConical size={24} color="#EA580C" strokeWidth={2.4} />
-              <h1 className="vlab-page-title">Virtual Device Lab</h1>
-            </div>
-            <span className="vlab-sim-badge">Simulation Mode</span>
-          </div>
-          <p className="vlab-page-subtitle">Simulate the NAVICANE device, sensors and emergency events.</p>
-        </section>
+      {/* 2. Existing Application Content Area */}
+      <div className="screen" style={{ paddingTop: 8, paddingBottom: 88 }}>
+        {/* Description */}
+        <p className="hint" style={{ marginTop: 0, marginBottom: 14 }}>
+          Simulate the NAVICANE device, sensors and emergency events.
+        </p>
 
         {/* 3. Virtual ESP32 Device Card */}
-        <section className="vlab-card vlab-esp-card">
-          <Esp32Graphic size={110} />
+        <section className="card vlab-card vlab-esp-card">
+          <Esp32Graphic size={100} />
           <div className="vlab-esp-info">
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-              <Wifi size={17} color="#16A34A" strokeWidth={2.6} />
-              <div className="vlab-esp-title" style={{ margin: 0 }}>Virtual ESP32 Device</div>
+              <Wifi size={16} color="var(--success)" strokeWidth={2.6} />
+              <div className="vlab-esp-title">Virtual ESP32 Device</div>
             </div>
             <div>
-              <span className="vlab-esp-connected-pill">
+              <span className="vlab-esp-pill">
                 <Check size={12} strokeWidth={3} />
                 Connected (Simulated)
               </span>
@@ -398,43 +343,43 @@ export default function VirtualDeviceLab() {
 
         {/* 4. Status 4-Grid Cards */}
         <section className="vlab-status-grid" aria-label="Device Status Overview">
-          {/* Card 1: Battery */}
-          <div className="vlab-stat-card">
+          {/* Battery */}
+          <div className="vlab-stat-tile">
             <div className="vlab-stat-icon-wrap">
               {batteryLevel > 20 ? (
-                <Battery size={20} color="#16A34A" strokeWidth={2.4} />
+                <Battery size={18} color="var(--success)" strokeWidth={2.4} />
               ) : (
-                <BatteryCharging size={20} color="#DC2626" strokeWidth={2.4} />
+                <BatteryCharging size={18} color="var(--danger)" strokeWidth={2.4} />
               )}
             </div>
             <div className="vlab-stat-val">{batteryLevel}%</div>
             <div className="vlab-stat-label">Battery</div>
           </div>
 
-          {/* Card 2: Uptime */}
-          <div className="vlab-stat-card">
+          {/* Uptime */}
+          <div className="vlab-stat-tile">
             <div className="vlab-stat-icon-wrap">
-              <Activity size={20} color="#7C3AED" strokeWidth={2.4} />
+              <Activity size={18} color="#7C3AED" strokeWidth={2.4} />
             </div>
             <div className="vlab-stat-val-sm">{formatUptime(uptimeSeconds)}</div>
             <div className="vlab-stat-label">Uptime</div>
           </div>
 
-          {/* Card 3: Mode */}
-          <div className="vlab-stat-card">
+          {/* Mode */}
+          <div className="vlab-stat-tile">
             <div className="vlab-stat-icon-wrap">
-              <Layers size={20} color="#6366F1" strokeWidth={2.4} />
+              <Layers size={18} color="var(--primary)" strokeWidth={2.4} />
             </div>
             <div className="vlab-stat-val-sm" style={{ fontWeight: 700 }}>Simulation</div>
             <div className="vlab-stat-label">Mode</div>
           </div>
 
-          {/* Card 4: GPS */}
-          <div className="vlab-stat-card">
+          {/* GPS (Sim) */}
+          <div className="vlab-stat-tile">
             <div className="vlab-stat-icon-wrap">
-              <MapPin size={20} color="#EA580C" strokeWidth={2.4} />
+              <MapPin size={18} color="#EA580C" strokeWidth={2.4} />
             </div>
-            <div className="vlab-stat-val-sm" style={{ fontSize: '9px', lineHeight: 1.2 }}>
+            <div className="vlab-stat-val-sm" style={{ fontSize: '8.5px', lineHeight: 1.2 }}>
               12.9716° N<br />77.5946° E
             </div>
             <div className="vlab-stat-label">GPS (Sim)</div>
@@ -442,20 +387,20 @@ export default function VirtualDeviceLab() {
         </section>
 
         {/* 5. Sensor Simulation Card */}
-        <section className="vlab-card">
+        <section className="card vlab-card">
           <div className="vlab-card-header">
-            <Settings size={20} color="#EA580C" strokeWidth={2.4} />
+            <Settings size={18} color="#EA580C" strokeWidth={2.4} />
             <div>
-              <h2 className="vlab-card-title">Sensor Simulation</h2>
+              <h3 className="vlab-card-title">Sensor Simulation</h3>
               <p className="vlab-card-subtitle">Adjust sensor values or trigger events manually.</p>
             </div>
           </div>
 
-          {/* Row 1: Obstacle Distance (Ultrasonic) */}
+          {/* Obstacle Distance */}
           <div className="vlab-sensor-row">
             <div className="vlab-sensor-row-header">
               <div className="vlab-sensor-label-group">
-                <Radio size={16} color="#EA580C" strokeWidth={2.4} />
+                <Radio size={15} color="#EA580C" strokeWidth={2.4} />
                 <span>Obstacle Distance (Ultrasonic)</span>
               </div>
               <div className="vlab-value-box">{obstacleDistance} cm</div>
@@ -471,11 +416,11 @@ export default function VirtualDeviceLab() {
             />
           </div>
 
-          {/* Row 2: Fall Detection (IMU) */}
+          {/* Fall Detection */}
           <div className="vlab-sensor-row">
             <div className="vlab-sensor-row-header">
               <div className="vlab-sensor-label-group">
-                <Footprints size={16} color="#EA580C" strokeWidth={2.4} />
+                <Footprints size={15} color="#EA580C" strokeWidth={2.4} />
                 <span>Fall Detection (IMU)</span>
               </div>
               <div className="vlab-toggle-group">
@@ -484,7 +429,7 @@ export default function VirtualDeviceLab() {
                   className={`vlab-toggle-btn ${!fallDetected ? 'active' : ''}`}
                   onClick={() => handleFallToggle(false)}
                 >
-                  {!fallDetected && <Check size={13} strokeWidth={2.6} />}
+                  {!fallDetected && <Check size={12} strokeWidth={2.6} />}
                   Normal
                 </button>
                 <button
@@ -492,18 +437,18 @@ export default function VirtualDeviceLab() {
                   className={`vlab-toggle-btn ${fallDetected ? 'active' : ''}`}
                   onClick={() => handleFallToggle(true)}
                 >
-                  {fallDetected && <Check size={13} strokeWidth={2.6} />}
+                  {fallDetected && <Check size={12} strokeWidth={2.6} />}
                   Fall
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Row 3: Water Detection */}
+          {/* Water Detection */}
           <div className="vlab-sensor-row">
             <div className="vlab-sensor-row-header">
               <div className="vlab-sensor-label-group">
-                <Droplet size={16} color="#EA580C" strokeWidth={2.4} />
+                <Droplet size={15} color="#EA580C" strokeWidth={2.4} />
                 <span>Water Detection</span>
               </div>
               <div className="vlab-toggle-group">
@@ -512,7 +457,7 @@ export default function VirtualDeviceLab() {
                   className={`vlab-toggle-btn ${!waterDetected ? 'active' : ''}`}
                   onClick={() => handleWaterToggle(false)}
                 >
-                  {!waterDetected && <Check size={13} strokeWidth={2.6} />}
+                  {!waterDetected && <Check size={12} strokeWidth={2.6} />}
                   Dry
                 </button>
                 <button
@@ -520,18 +465,18 @@ export default function VirtualDeviceLab() {
                   className={`vlab-toggle-btn ${waterDetected ? 'active' : ''}`}
                   onClick={() => handleWaterToggle(true)}
                 >
-                  {waterDetected && <Check size={13} strokeWidth={2.6} />}
+                  {waterDetected && <Check size={12} strokeWidth={2.6} />}
                   Water
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Row 4: Battery Level */}
+          {/* Battery Level */}
           <div className="vlab-sensor-row">
             <div className="vlab-sensor-row-header">
               <div className="vlab-sensor-label-group">
-                <Battery size={16} color="#EA580C" strokeWidth={2.4} />
+                <Battery size={15} color="#EA580C" strokeWidth={2.4} />
                 <span>Battery Level</span>
               </div>
               <div className="vlab-value-box">{batteryLevel} %</div>
@@ -549,17 +494,17 @@ export default function VirtualDeviceLab() {
         </section>
 
         {/* 6. Device Controls (Events) Card */}
-        <section className="vlab-card">
+        <section className="card vlab-card">
           <div className="vlab-card-header">
-            <AlertTriangle size={20} color="#EA580C" strokeWidth={2.4} />
+            <AlertTriangle size={18} color="#EA580C" strokeWidth={2.4} />
             <div>
-              <h2 className="vlab-card-title">Device Controls (Events)</h2>
+              <h3 className="vlab-card-title">Device Controls (Events)</h3>
               <p className="vlab-card-subtitle">Trigger NAVICANE device actions.</p>
             </div>
           </div>
 
           <div className="vlab-event-btns">
-            {/* Button 1: Trigger SOS (Simulated) */}
+            {/* Trigger SOS (Simulated) */}
             <button
               type="button"
               className="vlab-sos-btn"
@@ -567,7 +512,7 @@ export default function VirtualDeviceLab() {
               aria-label="Trigger SOS (Simulated)"
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M12 2v4" />
                   <path d="m4.93 4.93 2.83 2.83" />
                   <path d="M2 12h4" />
@@ -585,14 +530,14 @@ export default function VirtualDeviceLab() {
               </div>
             </button>
 
-            {/* Button 2: Trigger Assistant (Simulated) */}
+            {/* Trigger Assistant (Simulated) */}
             <button
               type="button"
               className="vlab-assistant-btn"
               onClick={handleTriggerAssistant}
               aria-label="Trigger Assistant (Simulated)"
             >
-              <Headphones size={22} color="#EA580C" strokeWidth={2.3} />
+              <Headphones size={20} color="#EA580C" strokeWidth={2.3} />
               <div>
                 <div className="vlab-assistant-btn-title">Trigger Assistant</div>
                 <div className="vlab-assistant-btn-sub">
@@ -604,11 +549,11 @@ export default function VirtualDeviceLab() {
         </section>
 
         {/* 7. Scenario Simulation Card */}
-        <section className="vlab-card">
+        <section className="card vlab-card">
           <div className="vlab-card-header">
-            <Clapperboard size={20} color="#7C3AED" strokeWidth={2.4} />
+            <Clapperboard size={18} color="#7C3AED" strokeWidth={2.4} />
             <div>
-              <h2 className="vlab-card-title">Scenario Simulation</h2>
+              <h3 className="vlab-card-title">Scenario Simulation</h3>
               <p className="vlab-card-subtitle">Run a complete, realistic demonstration flow.</p>
             </div>
           </div>
@@ -618,31 +563,31 @@ export default function VirtualDeviceLab() {
             className="vlab-scenario-btn"
             onClick={runFullEmergencyScenario}
             style={{
-              backgroundColor: scenarioRunning ? '#FEE2E2' : '#F3E8FF',
-              color: scenarioRunning ? '#DC2626' : '#6D28D9',
-              borderColor: scenarioRunning ? '#FECACA' : '#E9D5FF',
+              backgroundColor: scenarioRunning ? 'var(--danger-soft)' : undefined,
+              color: scenarioRunning ? 'var(--danger)' : undefined,
+              borderColor: scenarioRunning ? 'var(--danger)' : undefined,
             }}
           >
             {scenarioRunning ? (
               <>
-                <Square size={16} fill="currentColor" />
+                <Square size={15} fill="currentColor" />
                 <span>Stop Scenario (Step {scenarioStep}/8)</span>
               </>
             ) : (
               <>
-                <Play size={16} fill="currentColor" />
+                <Play size={15} fill="currentColor" />
                 <span>Run Full Emergency Scenario</span>
               </>
             )}
           </button>
         </section>
 
-        {/* 8. Live Event Timeline & Telegram Status */}
-        <section className="vlab-card">
+        {/* 8. Live Event Timeline & Telegram Status Card */}
+        <section className="card vlab-card">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Activity size={18} color="#EA580C" strokeWidth={2.4} />
-              <h3 style={{ fontSize: '14px', fontWeight: 700, margin: 0, color: '#0F172A' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Activity size={16} color="#EA580C" strokeWidth={2.4} />
+              <h3 style={{ fontSize: '13.5px', fontWeight: 700, margin: 0, color: 'var(--text)' }}>
                 Live Event Timeline
               </h3>
             </div>
@@ -651,18 +596,8 @@ export default function VirtualDeviceLab() {
                 type="button"
                 onClick={handleReset}
                 title="Reset simulation state to defaults"
-                style={{
-                  background: 'none',
-                  border: '1px solid #E2E8F0',
-                  borderRadius: '6px',
-                  padding: '3px 8px',
-                  fontSize: '11px',
-                  color: '#64748B',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
+                className="btn btn-ghost"
+                style={{ padding: '3px 8px', fontSize: '11px', minHeight: 28 }}
               >
                 <RotateCcw size={11} /> Reset
               </button>
@@ -670,18 +605,8 @@ export default function VirtualDeviceLab() {
                 type="button"
                 onClick={() => setTimeline([])}
                 title="Clear timeline log"
-                style={{
-                  background: 'none',
-                  border: '1px solid #E2E8F0',
-                  borderRadius: '6px',
-                  padding: '3px 8px',
-                  fontSize: '11px',
-                  color: '#64748B',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
+                className="btn btn-ghost"
+                style={{ padding: '3px 8px', fontSize: '11px', minHeight: 28 }}
               >
                 <Trash2 size={11} /> Clear
               </button>
@@ -691,28 +616,30 @@ export default function VirtualDeviceLab() {
           {/* Telegram Status Note */}
           <div
             style={{
-              background: '#F8FAFC',
-              border: '1px solid #E2E8F0',
+              background: 'var(--surface)',
+              border: '1px solid var(--border)',
               borderRadius: '8px',
               padding: '8px 10px',
               marginBottom: 10,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
+              gap: 8,
+              flexWrap: 'wrap',
               fontSize: '11px',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#334155' }}>
-              <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#16A34A' }} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text)' }}>
+              <span className="dotmark ok" />
               <span><strong>Telegram Bot:</strong> Simulation / Mock Delivery Active</span>
             </div>
-            <span style={{ color: '#64748B' }}>Zero Cost Mode</span>
+            <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>Zero Cost Mode</span>
           </div>
 
           {/* Timeline Items */}
           <div className="vlab-timeline-wrap">
             {timeline.length === 0 ? (
-              <div style={{ padding: '16px 0', textAlign: 'center', color: '#94A3B8', fontSize: '12px' }}>
+              <div style={{ padding: '14px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px' }}>
                 No events recorded. Adjust sensors or trigger an event above.
               </div>
             ) : (
@@ -726,56 +653,10 @@ export default function VirtualDeviceLab() {
             )}
           </div>
         </section>
-      </main>
+      </div>
 
-      {/* 9. Fixed Bottom Navigation Bar */}
-      <nav className="vlab-bottom-nav" aria-label="Bottom Navigation">
-        <button
-          type="button"
-          className="vlab-nav-item"
-          onClick={() => navigate('/dashboard')}
-        >
-          <Home size={20} strokeWidth={2} />
-          <span>Dashboard</span>
-        </button>
-
-        <button
-          type="button"
-          className="vlab-nav-item"
-          onClick={() => navigate('/locations')}
-        >
-          <MapPin size={20} strokeWidth={2} />
-          <span>Tracking</span>
-        </button>
-
-        <button
-          type="button"
-          className="vlab-nav-item"
-          onClick={() => navigate('/sos/live')}
-        >
-          <ShieldAlert size={20} strokeWidth={2} />
-          <span>Emergency</span>
-        </button>
-
-        <button
-          type="button"
-          className="vlab-nav-item active"
-          aria-current="page"
-          onClick={() => navigate('/virtual-device-lab')}
-        >
-          <FlaskConical size={20} strokeWidth={2.4} color="#EA580C" />
-          <span>Virtual Lab</span>
-        </button>
-
-        <button
-          type="button"
-          className="vlab-nav-item"
-          onClick={() => navigate('/settings')}
-        >
-          <MoreHorizontal size={20} strokeWidth={2} />
-          <span>More</span>
-        </button>
-      </nav>
-    </div>
+      {/* 9. Existing Application Bottom Navigation */}
+      <TabBar active="home" />
+    </>
   )
 }
