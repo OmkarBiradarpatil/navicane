@@ -101,6 +101,20 @@ NAVICANE is an assistive prototype—not a substitute for a trained mobility aid
 
 ### Developer A — Hardware, Firmware & Mobile (Phases 1–5)
 1. **Phase 1:** Repository audit, hardware discovery, pin/sensor/BLE contract freeze
+   - [Hardware Inventory & Pin Contract](docs/HARDWARE_INVENTORY.md)
+   - [Sensor Integration Contract](docs/SENSOR_INTEGRATION_CONTRACT.md)
+   - [Product Requirements & Traceability Matrix](docs/PRODUCT_REQUIREMENTS.md)
+   - [Obstacle Detection Specification](docs/OBSTACLE_DETECTION_SPECIFICATION.md)
+   - [Wall Awareness & Transition Logic](docs/WALL_AWARENESS_LOGIC.md)
+   - [Alert & Vibration Protocol](docs/ALERT_AND_VIBRATION_PROTOCOL.md)
+   - [BLE Protocol Specification](docs/BLE_PROTOCOL.md)
+   - [Backend API Contract](docs/API_CONTRACT.md)
+   - [SOS State Machine & Cadence](docs/SOS_STATE_MACHINE.md)
+   - [Mobile Capability Matrix](docs/ANDROID_IOS_CAPABILITY_MATRIX.md)
+   - [Security & Privacy Specification](docs/SECURITY_AND_PRIVACY.md)
+   - [Comprehensive Test Strategy](docs/TEST_STRATEGY.md)
+   - [Real-World Scenario Tests](docs/REAL_WORLD_SCENARIO_TESTS.md)
+   - [Phase Status Dashboard](docs/PHASE_STATUS.md)
 2. **Phase 2:** ESP32 sensor acquisition and hardware abstraction layer
 3. **Phase 3:** Obstacle detection, wall awareness, and local decision engine
 4. **Phase 4:** Local alert arbitration, physical feedback, and button handling

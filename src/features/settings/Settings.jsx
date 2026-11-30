@@ -102,6 +102,23 @@ export default function Settings() {
           )}
         </div>
 
+        <div className="section">
+          <div className="section-label">Companion App</div>
+          <div className="card">
+            <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>NAVICANE Native Companion</div>
+            <p className="hint" style={{ marginTop: 0, marginBottom: 10 }}>
+              Dedicated Android (Kotlin) and iOS (CoreBluetooth) companion apps for native BLE cane pairing, background SOS reception, and phone GPS handoffs.
+            </p>
+            <div className="kv"><span className="k">Android (API 26+)</span><span className="v" style={{ color: '#fbbf24' }}>Coming Soon</span></div>
+            <div className="kv"><span className="k">iOS (iOS 16+)</span><span className="v" style={{ color: '#fbbf24' }}>Coming Soon</span></div>
+            <div className="kv"><span className="k">App Version</span><span className="v">0.5.0 (Prototype)</span></div>
+            <div className="kv"><span className="k">BLE Protocol</span><span className="v">GATT v1 (FE60)</span></div>
+            <p className="hint" style={{ marginBottom: 0 }}>
+              <strong>Pairing:</strong> Power on your Navicane ESP32, enable Bluetooth & Location permissions, scan for <code>Navicane-*</code>, and connect. Distribution links and QR codes will appear once builds are published.
+            </p>
+          </div>
+        </div>
+
         <div className="divider" />
         {!confirmReset ? (
           <button className="btn btn-ghost" style={{ color: 'var(--danger)' }} onClick={() => setConfirmReset(true)}>

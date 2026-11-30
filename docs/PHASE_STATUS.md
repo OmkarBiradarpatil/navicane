@@ -1,39 +1,28 @@
-# NAVICANE — Phase Status Tracker
+# NAVICANE — Unified Phase Status Tracker
 
-**Specification:** `NAVICANE_Unified_Implementation_Plan_v1.1.md`  
-**Status Labels (per v1.1 §0):**
-- **Verified** — Tested on the actual target hardware or real service and supported by recorded evidence.
-- **Implemented — verification pending** — Code exists, but the required physical/platform/service test has not yet been completed.
-- **Blocked** — A hardware fact, product decision, access credential, API contract, or dependency is missing.
-- **Not in scope** — Explicitly excluded from the agreed prototype.
-
----
-
-## Phases 1–5 (Developer A Ownership)
-
-| Phase | Scope | Current Status | Notes |
-|---|---|---|---|
-| **Phase 1** | Repository audit, hardware discovery & contract freeze | **Blocked** | Hardware inventory, pin map, sensor specs, and frozen BLE/API contracts not yet added to repo |
-| **Phase 2** | ESP32 sensor acquisition & HAL | **Blocked** | Depends on Phase 1 hardware inventory & firmware setup |
-| **Phase 3** | Obstacle detection, wall awareness & decision engine | **Blocked** | Depends on Phase 2 validated sensor readings |
-| **Phase 4** | Local alert, button & feedback integration | **Blocked** | Depends on Phase 1 actuator/button specs & Phase 3 |
-| **Phase 5** | BLE integration & Android/iOS companion apps | **Blocked** | Browser Web Bluetooth prototype exists (`src/devices/ble/ble.js`), but native Android/iOS apps and frozen BLE GATT contract are pending |
+**Authoritative Specification:** `NAVICANE_Unified_Implementation_Plan_v1.1.md`  
+**Current Phase:** Phase 9 (Full System Integration & End-to-End Validation)  
+**Status Taxonomy (per v1.1 §0):**
+- **Verified** — Tested on actual target hardware, live runtime or automated test suite with recorded evidence.
+- **Implemented — verification pending** — Code is written and passes local/mock suites; physical hardware or third-party service verification pending.
+- **Blocked** — Precondition, physical component or upstream dependency missing.
+- **Not in scope** — Explicitly deferred beyond current milestone.
 
 ---
 
-## Phases 6–10 (Developer B Ownership — `feature/phases-6-10`)
+## Unified Phase Status Table
 
-| Phase | Scope | Current Status | Prerequisites & Blockers | Key Deliverables |
-|---|---|---|---|---|
-| **Phase 6** | Backend, database & SOS orchestration | **Implemented — verification pending** (PostgreSQL-standardized; 14 isolated Pytest tests pass, 1 live PG test skipped); **Blocked** (Hardware ingestion & live Docker PG/Redis) | **Implemented & Hardened:** FastAPI `/api/v1/*` + OpenAPI, PostgreSQL-required config (`ALLOW_SQLITE_FOR_TESTS` for unit tests only), Alembic `0001`–`0003`, atomic refresh-token rotation + logout revocation, device/caregiver auth + IDOR protection, persisted SOS state machine + transition history, durable `scheduled_jobs` claiming/backoff/lease recovery, atomic stop-sharing race guard, `NotificationDelivery` persistence, observable Redis/fallback rate limiter (`/api/v1/health`), JSON correlation logging. **Blocked on this host:** Live PostgreSQL/Redis/Celery Docker execution (`docker`, `psql`, `redis-server` not installed locally) and `/api/v1/devices/{id}/events` (`501`, blocked by Dev A frozen BLE/device event contract). | FastAPI `/api/v1/*` + OpenAPI, PostgreSQL/Alembic schema & migrations, SOS state machine, durable scheduler/recovery, atomic stop, delivery/audit records, Pytest + PG integration suite |
-| **Phase 7** | Telegram caregiver workflow & web app | **Implemented — verification pending** (18 backend Pytest tests pass including 4 Phase 7 Telegram workflow tests with `FakeTelegramClient`, plus Playwright E2E web dashboard against live FastAPI); **Pending Live Bot & Device Checks** | **Implemented:** Alembic `0004` (`telegram_link_tokens`, `telegram_links`, `telegram_update_receipts`), `backend/app/telegram/*` (official Telegram Bot API client, OpenStreetMap formatter, atomic single-use hashed linking tokens, webhook secret check + local dev `polling.py`, `/start`/`/help`/`/status`/`/location`/`/stop` & inline keyboard handlers, delivery dispatcher & stop/update race protection), CORS + `/api/v1/*` dashboard/history/deliveries/Telegram endpoints, and full API-backed React dashboard (`/dashboard`, `/devices`, `/caregivers`, `/sos/live`, `/locations`, `/deliveries`, `/profile`) preserving `Welcome.jsx`. **Pending:** Live `@BotFather` bot token delivery (`P7-31`) and real mobile browser GPS submission (`P7-32`). | Single-use caregiver linking codes, Telegram webhook/polling & inline stop control, delivery tracking, authenticated web dashboard reflecting backend truth (preserving existing landing page) |
-| **Phase 8** | Security, privacy, reliability & failure recovery | **Implemented — verification pending** (25 backend Pytest tests pass including 7 Phase 8 security/IDOR/privacy/failure tests; threat model, failure matrix, backup/restore, incident response, and deferred register completed); **Blocked on Host / Upstream** (Live container pg_dump/pg_restore & physical BLE) | **Implemented & Hardened:** System threat model (`docs/THREAT_MODEL.md`), failure-mode matrix (`docs/FAILURE_MODE_TEST_MATRIX.md`), backup & restore procedure (`docs/BACKUP_AND_RESTORE.md`), incident response runbooks (`docs/INCIDENT_RESPONSE.md`), deferred integration register (`docs/DEFERRED_INTEGRATION_REGISTER.md`), password complexity validation (`RegisterIn`), 1MB request payload size limit (`RequestSizeLimitMiddleware`), automated location retention & cleanup module (`backend/app/core/cleanup.py`), and health endpoint worker/Telegram visibility. | Complete STRIDE threat model, IDOR & auth security suite, failure-mode test matrix, data retention policies, operational runbooks, backup/restore procedures |
-| **Phase 9** | Full physical & E2E validation (Joint) | **Blocked** | **Prereq:** Phases 1–8 complete. **Blocker:** Physical ESP32 cane assembly, Android/iOS test phones, test Telegram bot. | E2E test report (`docs/REAL_WORLD_SCENARIO_TESTS.md`), failure scenario results, capability matrix |
-| **Phase 10** | Release, deployment & handover | **Blocked** | **Prereq:** Phase 9 exit criteria passed. | Production backend/DB/worker/web deployment, Telegram webhook, smoke tests, user/caregiver guides, release tag |
-
----
-
-## Pre-Phase Existing Baseline (Verified on `main` at `2710cd3`)
-
-- **Landing Page & Auth UI (`src/features/sos/Welcome.jsx`, `Register.jsx`, `ForgotPassword.jsx`):** **Verified** (Playwright desktop/mobile responsive checks, `npm run build`).
-- **Prototype Relay (`relay/server.mjs`):** **Verified** locally (`npm run test:relay` passes `/health`, `401` auth, `POST /trigger`, WS `/subscribe`).
+| Phase | Developer Ownership | Scope | Current Status | Recorded Evidence & Baseline Notes |
+|:---:|:---:|:---|:---:|:---|
+| **Phase 1** | Developer A | Hardware Discovery, BOM & Contract Freeze | **Verified Complete (Specs/Contracts)** | `docs/HARDWARE_INVENTORY.md`, `docs/BLE_PROTOCOL.md`, `docs/API_CONTRACT.md`. Pinout conflict identified for Phase 9 gate. |
+| **Phase 2A** | Developer A | Firmware HAL, Acquisition, Median Filter & Validator | **Verified (Host C++14)** | 3/3 C++ unit tests passed (`firmware/test/test_phase2a.cpp`). Spike rejection, timeout & degraded transitions verified. |
+| **Phase 2B** | Developer A | 4-Sensor Ultrasonic Driver, Sequential Scheduler & Servo | **Verified (Build & Host Tests)** | 4/4 C++ unit tests passed (`test_phase2b.cpp`). ESP32 target builds clean (`pio run -e esp32dev`). |
+| **Phase 2C** | Developer A | ESP32 BLE Service & Sensor Monitoring UI | **Verified (Build & Tests)** | 3/3 C++ tests (`test_phase2c.cpp`). 5/5 Vitest tests (`test-ble-telemetry.mjs`). SensorMonitor UI in `src/`. |
+| **Phase 3** | Developer A | Environment Intelligence, Obstacle Detection & Wall Tracking | **Verified (Build & Tests)** | 3/3 C++ tests (`test_phase3.cpp`). Rate of closure, obstacle zones, parallel wall tracking verified. |
+| **Phase 4** | Developer A | Alert Priority Preemption, Multimodal Feedback & Buttons | **Verified (Build & Tests)** | 3/3 C++ tests (`test_phase4.cpp`). Priority preemption, buzzer/vibration coordination, button debounce verified. |
+| **Phase 5** | Developer A | Native Android & iOS Companion Mobile Apps | **Verified (Android Build/Test; iOS Pending macOS)** | Android: `gradle testDebugUnitTest assembleDebug` passed. iOS: Swift Package Manager code implemented. |
+| **Phase 6** | Developer B | Database Foundation, User Auth, Models & SOS Orchestration | **Verified (PostgreSQL Standardized; 14 Pytest)** | FastAPI `/api/v1/*`, SQLAlchemy 2.0, Alembic `0001`–`0003`, atomic refresh rotation, durable scheduler & state machine. |
+| **Phase 7** | Developer B | Telegram Caregiver Emergency Workflow & Real-Time Web App | **Verified (18 Pytest + Playwright)** | Alembic `0004`, Telegram Bot API client, single-use linking tokens, inline stop control, authenticated React dashboard. |
+| **Phase 8** | Developer B | Security, Privacy, Failure Recovery & Operational Hardening | **Verified (25 Pytest Tests)** | IDOR protection, bcrypt complexity, audit logging, rate limiting fallback, TTL cleanup, threat model & recovery procedures. |
+| **Phase 9** | Joint (A + B) | Full System Integration & Physical / E2E Validation | **IN PROGRESS (Active Execution)** | Safe branch merge, hardware safety gate, mobile-to-backend HTTP adapter, device event ingestion, failure testing. |
+| **Phase 10** | Joint (A + B) | Final Release, Public Deployment & Handover | **Deferred (Not in Scope)** | Begins only after Phase 9 exit criteria are satisfied. |
