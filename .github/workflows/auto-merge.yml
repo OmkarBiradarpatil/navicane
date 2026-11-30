@@ -1,0 +1,53 @@
+name: Auto-Merge Sharan's Pull Requests
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  enable-auto-merge:
+    name: Enable GitHub Auto-Merge
+    runs-on: ubuntu-latest
+    if: >-
+      github.event.pull_request.user.login == 'Sharan-Sanadi' &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch
+    steps:
+      - name: Verify Eligibility and Enable Auto-Merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          echo "Processing PR #${PR_NUMBER} by author '${PR_AUTHOR}' targeting '${BASE_BRANCH}' (Default branch: '${DEFAULT_BRANCH}')."
+
+          # Query pull request state and current auto-merge status via GitHub CLI
+          PR_DATA=$(gh pr view "$PR_URL" --json autoMergeRequest,state,isDraft)
+          PR_STATE=$(echo "$PR_DATA" | jq -r '.state')
+          AUTO_MERGE_SET=$(echo "$PR_DATA" | jq -r '.autoMergeRequest != null')
+
+          if [ "$PR_STATE" != "OPEN" ]; then
+            echo "PR #${PR_NUMBER} is currently ${PR_STATE}. Auto-merge cannot be enabled."
+            exit 0
+          fi
+
+          if [ "$AUTO_MERGE_SET" = "true" ]; then
+            echo "Auto-merge is already enabled for PR #${PR_NUMBER}. No action needed."
+            exit 0
+          fi
+
+          echo "Enabling GitHub native auto-merge for PR #${PR_NUMBER}..."
+          gh pr merge "$PR_URL" --auto --merge
+
+          echo "Successfully enabled auto-merge for PR #${PR_NUMBER}."
