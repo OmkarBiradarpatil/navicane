@@ -1,15 +1,13 @@
-import { ChevronLeft, ShieldCheck, Users, Radio, History, Settings as SettingsIcon, FlaskConical } from 'lucide-react'
+import { ShieldCheck, Users, Radio, History, Settings as SettingsIcon, FlaskConical } from 'lucide-react'
 import { useRouter } from '../../app/router.jsx'
+import BackButton from './BackButton.jsx'
 
-export function AppHeader({ title, showBack = true, right = null }) {
-  const { back } = useRouter()
+export { BackButton }
+
+export function AppHeader({ title, showBack = true, backTo = undefined, right = null }) {
   return (
     <div className="app-header">
-      {showBack && (
-        <button className="back" onClick={back} aria-label="Back">
-          <ChevronLeft size={24} />
-        </button>
-      )}
+      {showBack && <BackButton fallback={backTo} />}
       {!showBack && !title && <Brand />}
       {title && <h1>{title}</h1>}
       <div style={{ marginLeft: 'auto' }}>{right}</div>

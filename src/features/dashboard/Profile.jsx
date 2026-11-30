@@ -27,7 +27,7 @@ export default function Profile() {
 
   return (
     <>
-      <AppHeader title="My Profile" showBack={false} />
+      <AppHeader title="My Profile" backTo="/dashboard" />
       <DashboardNav active="profile" />
       <div className="screen" style={{ paddingTop: 12 }}>
         {error && <Banner tone="warn" icon={<AlertTriangle size={18} />}>{error}</Banner>}

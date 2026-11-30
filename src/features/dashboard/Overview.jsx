@@ -4,6 +4,7 @@ import { useRouter } from '../../app/router.jsx'
 import { AppHeader, Banner, Pill } from '../../components/ui/ui.jsx'
 import { navicaneApi } from '../../services/apiClient.js'
 import DashboardNav from './DashboardNav.jsx'
+import AuthRecoveryCard, { isAuthErrorMessage } from './AuthRecoveryCard.jsx'
 
 function fmtTs(iso) {
   if (!iso) return 'Not reported'
@@ -37,10 +38,10 @@ export default function Overview() {
   useEffect(() => {
     load()
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') load()
+      if (document.visibilityState === 'visible' && !isAuthErrorMessage(error)) load()
     }, 15000)
     return () => clearInterval(timer)
-  }, [load])
+  }, [load, error])
 
   const activeSos = summary?.active_sos
   const latestLoc = summary?.latest_location
@@ -50,7 +51,7 @@ export default function Overview() {
     <>
       <AppHeader
         title="Overview"
-        showBack={false}
+        backTo="/home"
         right={
           <button type="button" className="icon-btn" aria-label="Refresh overview" onClick={load}>
             <RefreshCw size={18} />
@@ -153,10 +154,7 @@ export default function Overview() {
             </div>
           </>
         ) : (
-          <div className="empty">
-            <div className="empty-title">Backend unavailable</div>
-            <div>{error || 'Sign in with a valid backend account to view live state.'}</div>
-          </div>
+          <AuthRecoveryCard error={error} onRetry={load} retrying={loading} />
         )}
       </div>
     </>

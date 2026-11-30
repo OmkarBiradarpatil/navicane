@@ -130,7 +130,7 @@ export default function ActiveSos() {
     <>
       <AppHeader
         title="Active SOS"
-        showBack={false}
+        backTo="/dashboard"
         right={
           <button type="button" className="icon-btn" aria-label="Refresh active SOS" onClick={load}>
             <RefreshCw size={18} />

@@ -19,7 +19,7 @@ export default function Settings() {
 
   return (
     <>
-      <AppHeader title="Settings" showBack={false} />
+      <AppHeader title="Settings" backTo="/home" />
       <div className="screen" style={{ paddingTop: 4 }}>
 
         <div className="section-label">Appearance</div>

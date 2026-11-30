@@ -39,7 +39,7 @@ export default function LocationHistory() {
 
   return (
     <>
-      <AppHeader title="Location History" showBack={false} />
+      <AppHeader title="Location History" backTo="/dashboard" />
       <DashboardNav active="locations" />
       <div className="screen" style={{ paddingTop: 12 }}>
         {error && <Banner tone="warn" icon={<AlertTriangle size={18} />}>{error}</Banner>}
