@@ -1,0 +1,18 @@
+node_modules
+dist
+.standalone-tmp
+*.log
+_*.mjs
+_*.png
+preview/_gallery-render.png
+vite.config.js.timestamp-*
+.DS_Store
+
+# Environment secrets (never commit)
+.env
+.env.local
+.env.production
+relay/.env
+
+# draft manuscript (keep private until published)
+paper/*.docx
