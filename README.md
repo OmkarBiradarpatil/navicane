@@ -1,74 +1,127 @@
-# Navicane
+# NAVICANE
 
-**Emergency SOS, live location-sharing, and connected ESP32 hardware emergency response platform.**
+**Assistive Smart-Cane & Connected Emergency Response Platform**
 
-Navicane is an installable, offline-capable Progressive Web App (PWA) paired with a lightweight, dependency-free WebSocket/HTTP relay and hardware trigger adapters (Bluetooth Low Energy & Wi-Fi). It is designed for rapid, low-friction emergency alerting from either a smartphone screen or a physical ESP32-powered assistive cane/button.
+NAVICANE combines local, offline-first environmental obstacle/wall awareness on an **ESP32 smart cane** with a **connected emergency-assistance pipeline** spanning Bluetooth Low Energy (BLE), Android/iOS companion apps, an authoritative backend, a Telegram caregiver workflow, and a web dashboard.
+
+> **Authoritative Specification:** `NAVICANE_Unified_Implementation_Plan_v1.1.md`
 
 ---
 
 ## Table of Contents
 
-1. [Core Capabilities](#core-capabilities)
-2. [System Architecture](#system-architecture)
-3. [Technology Stack](#technology-stack)
-4. [Repository Structure](#repository-structure)
-5. [Local Installation](#local-installation)
-6. [Development Commands](#development-commands)
-7. [Environment Configuration](#environment-configuration)
-8. [Backend Relay Setup](#backend-relay-setup)
-9. [ESP32 Hardware Integration](#esp32-hardware-integration)
-10. [Testing & Verification](#testing--verification)
-11. [Deployment](#deployment)
-12. [Security Considerations](#security-considerations)
-13. [License & Third-Party Attribution](#license--third-party-attribution)
+1. [Two Operating Pillars](#two-operating-pillars)
+2. [Product Boundaries](#product-boundaries)
+3. [System Architecture](#system-architecture)
+4. [Implementation Phases & Team Ownership](#implementation-phases--team-ownership)
+5. [Current Verified Baseline](#current-verified-baseline)
+6. [Repository Structure](#repository-structure)
+7. [Local Installation & Commands](#local-installation--commands)
+8. [Environment Configuration](#environment-configuration)
+9. [Security & Privacy Principles](#security--privacy-principles)
+10. [Deployment](#deployment)
+11. [License & Third-Party Attribution](#license--third-party-attribution)
 
 ---
 
-## Core Capabilities
+## Two Operating Pillars
 
-- **One-Press & Hold SOS Trigger:** 1.2-second press-and-hold emergency button with a configurable cancellation countdown (5s, 10s, 15s, or 30s).
-- **Physical Hardware Triggers:**
-  - **Bluetooth Low Energy (BLE):** Web Bluetooth GATT notification listener (`src/devices/ble/ble.js`) for local ESP32 assistive hardware.
-  - **Wi-Fi / Cloud Relay:** Real-time WebSocket subscription (`src/devices/wifi/wifi.js`) triggered by `POST /trigger` from remote ESP32 devices.
-- **Real-Time Location Acquisition:** Acquires high-accuracy device coordinates via the browser Geolocation API (`navigator.geolocation`) and attaches Google Maps links to alerts, with graceful fallback when GPS is unavailable.
-- **Emergency Contact Management & History:** Local-first storage (`localStorage` under `navicane.state.v1` with automatic migration from legacy keys) for trusted contacts and alert/test audit logs.
-- **Transactional Email Alerts:** Relay-backed email dispatch via Resend (`POST /alert`) with per-contact delivery status reporting.
-- **Offline-Ready PWA:** Installable web manifest (`public/manifest.webmanifest`) and network-first service worker (`public/sw.js`).
-- **Safe Demo Mode:** Append `?demo=1#/home` to explore the full UI with pre-seeded demo contacts and history without sending real alerts.
+### Pillar A — Local Smart-Cane Assistance (ESP32)
+Time-critical obstacle detection, wall-awareness tracking, and local buzzer/vibration/LED feedback run **directly on the ESP32** and must operate independently of:
+- A paired phone being connected
+- Internet connectivity
+- Backend, database, or Telegram availability
+
+### Pillar B — Emergency & Connected Assistance
+Physical SOS and assistant buttons communicate over BLE to a paired mobile app, which forwards authenticated events to the authoritative NAVICANE backend:
+- Persisted SOS session lifecycle (`IDLE → STARTING → ACTIVE → ACTIVE_WITH_DEGRADED_LOCATION → STOPPING → STOPPED`)
+- Phone-based GPS location capture (unless a verified stick GPS source is added)
+- Initial Telegram emergency alerts to authorized caregivers (even if location is unavailable)
+- Periodic location updates at the agreed **10-minute cadence** while sharing remains active
+- Authorized, atomic **Stop location sharing** control (distinct from resolving the emergency)
+- Voice-command/assistant fallback, walking navigation handoff, and calling handoff
+
+---
+
+## Product Boundaries
+
+NAVICANE is an assistive prototype—not a substitute for a trained mobility aid, orientation-and-mobility instruction, a guide dog, emergency services, or a certified medical/safety device. It does not guarantee collision avoidance, pedestrian identification, or emergency response.
 
 ---
 
 ## System Architecture
 
-```mermaid
-flowchart LR
-  ESP32_BLE["ESP32 (BLE GATT Notify)"] -->|Web Bluetooth| App["Navicane PWA (React 18 + Vite)"]
-  ESP32_WiFi["ESP32 (Wi-Fi POST /trigger)"] -->|HTTPS POST + Token| Relay["Navicane Relay (Node >= 18)"]
-  Relay -->|WSS /subscribe| App
-  App -->|HTTPS POST /alert| Relay
-  Relay -->|REST API| Resend["Resend Email API"]
-  App -->|Geolocation API| GPS["Device GPS"]
+```text
+                    NAVICANE PHYSICAL STICK (ESP32)
+  +--------------------------------------------------------+
+  | Sensors (models/mounting frozen in Phase 1)            |
+  | SOS button | Assistant button | Battery/status          |
+  | Buzzer | Vibration motor(s) | LED (if fitted)           |
+  |  - Local obstacle/wall decision loop (offline-safe)    |
+  |  - BLE GATT service / event IDs / acknowledgements       |
+  +---------------------------+----------------------------+
+                              |
+                         Bluetooth LE
+                              |
+                  +-----------+-----------+
+                  |                       |
+             Android app              iOS app
+                  |                       |
+                  +-----------+-----------+
+                              |
+                         HTTPS APIs
+                              |
+                     NAVICANE BACKEND
+             +--------------------------------+
+             | Auth, users, devices, pairing  |
+             | Persisted SOS state machine    |
+             | Location & audit records       |
+             | Durable 10-min job scheduler   |
+             | Caregiver auth & Telegram bot  |
+             +-----------+--------------------+
+                         |             |
+                    PostgreSQL     Telegram Bot API
+                         |             |
+                    Web App       Authorized Caregiver
 ```
 
-### Key Architectural Layers
+### Component Authority
 
-- **Application Shell (`src/app/`):** Hash-based router (`router.jsx`) and root composition (`App.jsx`) that listens globally to hardware trigger events.
-- **Feature Modules (`src/features/`):** Domain-isolated UI modules for `sos`, `contacts`, `history`, and `settings`.
-- **Device Layer (`src/devices/`):** Hardware protocol adapters (`ble/ble.js`, `wifi/wifi.js`) decoupled from React UI via `deviceManager.js`.
-- **Services & Store (`src/services/`, `src/store/`):** Alert orchestration (`alertService.js`), GPS acquisition, and persistent client state (`store.jsx`).
+| Component | Authoritative Responsibility | Must Not Own |
+|---|---|---|
+| **ESP32 Firmware** | Sensor sampling, filtering, local obstacle/wall logic, local alerts, button events, BLE GATT | Telegram tokens, cloud credentials, caregiver DB, phone GPS |
+| **Android / iOS Apps** | BLE central / CoreBluetooth, OS permissions, phone location, backend API calls, OS handoffs | Primary real-time obstacle decision loop |
+| **Backend** | Users, device ownership, caregiver authorization, SOS lifecycle, location records, durable scheduling, audit & delivery state | Claiming phone GPS without the phone |
+| **Telegram Bot** | Authorized caregiver notifications & inline Stop action | Source of truth for session state or authorization |
+| **Web App** | User/caregiver administration and monitoring visibility | Authoritative security enforcement |
 
 ---
 
-## Technology Stack
+## Implementation Phases & Team Ownership
 
-| Layer | Technology | Notes |
-|---|---|---|
-| **Frontend** | React 18, Vite 5, `lucide-react` | Zero CSS frameworks; custom design tokens in `src/styles/styles.css` |
-| **PWA** | Web App Manifest + Service Worker | Network-first caching (`navicane-v1`) |
-| **Hardware (Local)** | Web Bluetooth API | Chromium (Desktop / Android Chrome & Edge) |
-| **Hardware (Remote)** | Native WebSocket + HTTP JSON | RFC 6455 WebSocket server in `relay/server.mjs` |
-| **Backend Relay** | Node.js `>=18` (zero dependencies) | Uses built-in `node:http`, `node:crypto`, and `fetch` |
-| **Email Delivery** | Resend REST API | Optional; requires `RESEND_API_KEY` |
+### Developer A — Hardware, Firmware & Mobile (Phases 1–5)
+1. **Phase 1:** Repository audit, hardware discovery, pin/sensor/BLE contract freeze
+2. **Phase 2:** ESP32 sensor acquisition and hardware abstraction layer
+3. **Phase 3:** Obstacle detection, wall awareness, and local decision engine
+4. **Phase 4:** Local alert arbitration, physical feedback, and button handling
+5. **Phase 5:** BLE GATT integration and Android (Kotlin) / iOS (CoreBluetooth) companion apps
+
+### Developer B — Backend, Telegram, Web & Release (Phases 6–10)
+6. **Phase 6:** Authoritative backend, database migrations, `/api/v1/*` + OpenAPI, persisted SOS state machine, idempotent event ingestion, and durable 10-minute scheduler
+7. **Phase 7:** Telegram caregiver linking (single-use codes), SOS/location notifications, authorized stop control, and authenticated web dashboard
+8. **Phase 8:** Security, privacy, IDOR/authorization tests, rate limiting, failure-mode recovery, and backup/restore verification
+9. **Phase 9 (Joint):** Full physical and end-to-end validation on assembled cane, Android/iOS devices, real database, and test Telegram bot
+10. **Phase 10:** Production deployment, monitoring, smoke tests, user/caregiver documentation, and handover
+
+---
+
+## Current Verified Baseline
+
+What is currently **Verified** in this repository (`main`):
+- **Web Frontend (`src/`):** React 18 + Vite 5 mobile-first PWA (`450px` centered frame on desktop) with completed **NAVICANE** hero & auth UI (`Welcome`, `Register`, `ForgotPassword`), `CaregiverDashboard`, `Home`, `Countdown`, `Alert`, `Contacts`, `Trigger` (Web Bluetooth & WebSocket scaffolding), `History`, and `Settings`.
+- **Prototype Relay (`relay/server.mjs`):** Dependency-free Node.js `>=18` server providing `/health`, `/trigger`, `/subscribe` (WebSocket), `/alert` (Resend email), and `/auth/*` (`scryptSync` + HMAC-SHA256).
+
+> **Note:** Authoritative PostgreSQL persistence, `/api/v1/*` OpenAPI endpoints, durable 10-minute scheduling, Telegram Bot integration, ESP32 firmware, and native Android/iOS apps are gated by Phases 1–10 and tracked in `docs/PHASE_STATUS.md` on `feature/phases-6-10`.
 
 ---
 
@@ -81,32 +134,32 @@ Navicane/
 │   ├── architecture/        # Frontend, routing, state & SOS lifecycle docs
 │   ├── deployment/          # Relay audit & deployment guides
 │   ├── development/         # Environment, testing checklist & roadmap
-│   ├── hardware/            # ESP32 Wi-Fi & BLE protocol specifications
+│   ├── hardware/            # ESP32 Wi-Fi & BLE protocol notes
 │   ├── integration/         # Hardware integration overview
-│   ├── security/            # Threat model & relay hardening notes
+│   ├── security/            # Security posture & relay hardening
 │   └── THIRD_PARTY_NOTICES.md
 ├── public/
-│   ├── brand/               # Navicane SVG brand mark
+│   ├── brand/               # Navicane logo, hero artwork & SVG mark
 │   ├── icons/               # PWA & favicon PNG assets
 │   ├── manifest.webmanifest # PWA metadata
-│   └── sw.js                # Service worker
+│   └── sw.js                # Service worker (navicane-v1)
 ├── relay/
 │   ├── .env.example         # Safe environment variable template
-│   ├── package.json         # Relay manifest
+│   ├── package.json         # Relay manifest (navicane-relay)
 │   ├── README.md            # Relay quickstart
-│   └── server.mjs           # Dependency-free HTTP + WebSocket relay
+│   └── server.mjs           # Reference HTTP, WebSocket & auth relay
 ├── scripts/                 # Standalone bundler & screenshot automation
 ├── src/
 │   ├── app/                 # App.jsx & hash router
-│   ├── components/ui/       # Shared UI primitives (AppHeader, Brand, TabBar)
-│   ├── devices/             # BLE, Wi-Fi & global deviceManager bus
-│   ├── features/            # sos, contacts, history, settings
-│   ├── services/            # alertService.js (GPS + relay alert dispatch)
+│   ├── components/ui/       # Shared UI primitives
+│   ├── devices/             # Web BLE, WebSocket & deviceManager bus
+│   ├── features/            # sos, auth, caregiver, contacts, history, settings
+│   ├── services/            # authService.js & alertService.js
 │   ├── store/               # React Context + localStorage persistence
-│   ├── styles/              # Global CSS variables & dark/light themes
+│   ├── styles/              # Global CSS & mobile-frame styles
 │   └── main.jsx             # Entry point & SW registration
-├── tests/integration/       # Automated relay & WebSocket verification
-├── .env.example             # Root environment template
+├── tests/integration/       # Automated relay verification
+├── .env.example             # Environment variable template
 ├── index.html               # App HTML shell
 ├── LICENSE                  # MIT License
 ├── package.json             # Frontend manifest & scripts
@@ -116,25 +169,21 @@ Navicane/
 
 ---
 
-## Local Installation
+## Local Installation & Commands
 
 ### Prerequisites
-
 - **Node.js:** `>= 18` (verified on `v24.13.0`)
 - **npm:** `>= 9` (verified on `11.6.2`)
 - **Git:** `>= 2.30`
 
 ### Setup
-
 ```bash
 git clone https://github.com/OmkarBiradarpatil/navicane.git
 cd navicane
 npm ci
 ```
 
----
-
-## Development Commands
+### Commands
 
 | Command | Description |
 |---|---|
@@ -142,15 +191,15 @@ npm ci
 | `npm run build` | Build production bundle into `dist/` |
 | `npm run preview` | Preview production build locally on port `4173` |
 | `npm run test:relay` | Run automated relay health, auth (`401`), and WebSocket trigger tests |
-| `node relay/server.mjs` | Start the local WebSocket & email relay on port `8787` |
+| `node relay/server.mjs` | Start the local HTTP, WebSocket & auth relay on port `8787` |
 
-**Demo Mode URL:** `http://localhost:5173/?demo=1#/home`
+**Safe Demo Mode URL:** `http://localhost:5173/?demo=1#/home`
 
 ---
 
 ## Environment Configuration
 
-Never commit `.env` files or API tokens. Copy the template to `relay/.env` for local relay configuration:
+Never commit `.env` files, API keys, or bot tokens. Copy `.env.example` to `relay/.env` for local relay configuration:
 
 ```bash
 cp .env.example relay/.env
@@ -159,77 +208,32 @@ cp .env.example relay/.env
 | Variable | Default | Description |
 |---|---|---|
 | `PORT` | `8787` | Relay HTTP/WebSocket listening port |
-| `TOKEN` | `changeme` | Shared secret required on `/trigger`, `/alert`, and `/subscribe` |
-| `RESEND_API_KEY` | `""` | Resend API key for real emergency email delivery (optional) |
+| `TOKEN` | `changeme` | Shared secret for prototype `/trigger`, `/alert`, `/subscribe` |
+| `RESEND_API_KEY` | `""` | Optional Resend API key for emergency email delivery |
 | `MAIL_FROM` | `Navicane <onboarding@resend.dev>` | Verified sender address in Resend |
+| `VITE_RELAY_URL` | `http://localhost:8787` | Frontend auth/relay base URL |
+| `VITE_SUPABASE_URL` | `""` | Optional Supabase project URL for GoTrue / Google OAuth |
+| `VITE_SUPABASE_ANON_KEY` | `""` | Optional Supabase anon key |
 
 ---
 
-## Backend Relay Setup
+## Security & Privacy Principles
 
-Start the relay locally:
-
-```bash
-TOKEN=your-random-secret PORT=8787 node relay/server.mjs
-```
-
-### Endpoints
-
-- `GET /health` → Returns `{ "ok": true, "email": <boolean> }`
-- `POST /trigger?token=<TOKEN>` → Broadcasts `{ "type": "sos", "deviceId": "...", "at": <ms>, "id": "<uuid>" }` to all connected WebSocket clients
-- `POST /alert?token=<TOKEN>` → Dispatches emergency emails to contacts with `email` via Resend
-- `WS /subscribe?token=<TOKEN>` → WebSocket stream for the Navicane web app
-
-See [docs/deployment/RELAY_AUDIT.md](docs/deployment/RELAY_AUDIT.md) for full details.
-
----
-
-## ESP32 Hardware Integration
-
-Navicane supports two one-way (`device -> app`) ESP32 trigger pathways without modifying core alert logic:
-
-### 1. Wi-Fi Pathway (Cross-Platform)
-- **ESP32 Action:** Send `POST https://<relay-host>/trigger?token=<TOKEN>` with `Content-Type: application/json` and body `{"deviceId":"esp32-unit-1"}`.
-- **App Setup:** In **Trigger → Webhook / Wi-Fi**, connect to `wss://<relay-host>/subscribe?token=<TOKEN>`.
-
-### 2. Bluetooth Low Energy (BLE) Pathway (Offline-Capable)
-- **ESP32 Action:** Act as a BLE GATT Server advertising a custom Service UUID and a `NOTIFY` Characteristic. Any notification triggers the SOS countdown.
-- **App Setup:** In **Trigger → Bluetooth button → Advanced settings**, configure the `namePrefix`, `Service UUID`, and `Characteristic UUID`, then pair via Chrome/Edge.
-- **Browser Limitation:** Web Bluetooth requires Chromium (Chrome/Edge on Desktop or Android) over `https://` or `localhost`; it is not supported in iOS Safari or Firefox.
-
-See [docs/hardware/ESP32_INTEGRATION.md](docs/hardware/ESP32_INTEGRATION.md) for protocol specifications and hardware recommendations.
-
----
-
-## Testing & Verification
-
-Run automated relay integration tests (no real emails sent):
-
-```bash
-npm run test:relay
-```
-
-For full manual, browser, GPS, and hardware testing procedures, see [docs/development/TESTING_CHECKLIST.md](docs/development/TESTING_CHECKLIST.md).
+- **Backend as Source of Truth:** Users, device ownership, caregiver authorization, SOS state, and audit logs must be enforced server-side.
+- **No Secrets in Client Bundles or Firmware:** Telegram bot tokens, database credentials, and Resend keys remain strictly server-side.
+- **Location Integrity:** Stale or unavailable GPS coordinates must never be presented as live. Stopping location sharing is atomic, authorized, and idempotent.
+- See [docs/security/SECURITY.md](docs/security/SECURITY.md) for current relay hardening notes.
 
 ---
 
 ## Deployment
 
-- **Frontend (GitHub Pages):** Configured in [.github/workflows/deploy.yml](.github/workflows/deploy.yml) — builds `dist/` on push to `main` and deploys to GitHub Pages.
-- **Backend Relay (Render):** Configured in [render.yaml](render.yaml) — deploys `relay/` as a Node web service with an auto-generated `TOKEN`. For production emergency use, deploy on an always-on instance behind TLS (`wss://` / `https://`).
-
----
-
-## Security Considerations
-
-- **Client-Side Privacy:** Contacts, alert history, and settings are stored locally in the browser (`localStorage`) with no central user database.
-- **Relay Token Protection:** Always use `wss://` and `https://` in production with a high-entropy `TOKEN` (`openssl rand -hex 24`).
-- **Abuse Mitigation:** Place the relay behind Cloudflare or a reverse proxy with IP rate limiting on `POST /trigger`.
-- See [docs/security/SECURITY.md](docs/security/SECURITY.md) for the full security posture.
+- **Frontend (GitHub Pages):** [.github/workflows/deploy.yml](.github/workflows/deploy.yml) builds `dist/` on push to `main`.
+- **Relay (Render):** [render.yaml](render.yaml) deploys `relay/` with an auto-generated `TOKEN` behind TLS (`https://` / `wss://`).
 
 ---
 
 ## License & Third-Party Attribution
 
-Navicane is distributed under the [MIT License](LICENSE).  
-Third-party attributions and upstream open-source provenance are documented in [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
+NAVICANE is distributed under the [MIT License](LICENSE).  
+Third-party notices and upstream attribution are documented in [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
