@@ -1,0 +1,109 @@
+from datetime import datetime
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    email: str
+    role: Literal["user", "caregiver"]
+    full_name: str
+
+
+class RegisterIn(BaseModel):
+    email: str = Field(min_length=5, max_length=320)
+    password: str = Field(min_length=8, max_length=128)
+    role: Literal["user", "caregiver"] = "user"
+    full_name: str = ""
+
+
+class LoginIn(BaseModel):
+    email: str
+    password: str
+
+
+class AuthOut(BaseModel):
+    token: str
+    user: UserOut
+
+
+class DevicePairIn(BaseModel):
+    device_identifier: str = Field(min_length=1, max_length=128)
+    label: str = "Navicane Device"
+
+
+class DeviceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    owner_user_id: str
+    device_identifier: str
+    label: str
+    pairing_status: str
+    firmware_version: str | None = None
+    created_at: datetime
+
+
+class CaregiverInviteIn(BaseModel):
+    caregiver_email: str = Field(min_length=5, max_length=320)
+
+
+class CaregiverInviteOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    caregiver_email: str
+    invite_code: str
+    status: str
+    expires_at: datetime
+
+
+class LocationIn(BaseModel):
+    latitude: float
+    longitude: float
+    accuracy_meters: float | None = None
+    captured_at: datetime | None = None
+    source: str = "phone_gps"
+
+
+class LocationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    session_id: str
+    latitude: float | None
+    longitude: float | None
+    accuracy_meters: float | None
+    captured_at: datetime | None
+    received_at: datetime
+    source: str
+    freshness: str
+
+
+class SOSCreateIn(BaseModel):
+    device_id: str | None = None
+    trigger_source: str = "app"
+    idempotency_key: str | None = None
+    location: LocationIn | None = None
+
+
+class SOSSessionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    user_id: str
+    device_id: str | None
+    trigger_source: str
+    emergency_status: str
+    sharing_status: str
+    location_availability: str
+    started_at: datetime
+    stopped_at: datetime | None
+    next_update_at: datetime | None
+
+
+class SOSCreateOut(BaseModel):
+    created: bool
+    session: SOSSessionOut
+
+
+class SOSStopOut(BaseModel):
+    already_stopped: bool
+    session: SOSSessionOut
