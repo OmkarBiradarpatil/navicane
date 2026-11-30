@@ -537,10 +537,22 @@ code {
 .hero-crop-frame {
   position: relative;
   width: 100%;
-  aspect-ratio: 941 / 832;
+  aspect-ratio: 941 / 808;
   overflow: hidden;
-  background: #edf2f6;
+  background: #eaf0f5;
   flex-shrink: 0;
+}
+
+.hero-crop-frame::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 24px;
+  z-index: 2;
+  background: linear-gradient(to bottom, #eaf0f5 0%, rgba(234, 240, 245, 0) 100%);
+  pointer-events: none;
 }
 
 .landing-topbar {
@@ -550,12 +562,14 @@ code {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 10px;
+  margin-bottom: -1px;
   background:
-    radial-gradient(ellipse 65% 95% at 18% 20%, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0) 70%),
-    radial-gradient(ellipse 55% 90% at 82% 15%, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0) 72%),
-    radial-gradient(ellipse 70% 80% at 50% 85%, rgba(235, 242, 248, 0.85) 0%, rgba(235, 242, 248, 0) 75%),
-    linear-gradient(135deg, #f3f7fa 0%, #e5edf4 55%, #dce6ef 100%);
+    radial-gradient(ellipse 60% 90% at 15% 25%, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0) 70%),
+    radial-gradient(ellipse 50% 85% at 48% 10%, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0) 72%),
+    radial-gradient(ellipse 55% 90% at 85% 22%, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0) 72%),
+    radial-gradient(ellipse 75% 70% at 65% 90%, rgba(226, 235, 243, 0.9) 0%, rgba(226, 235, 243, 0) 75%),
+    linear-gradient(180deg, #f4f7fa 0%, #eaf0f5 100%);
 }
 
 .landing-logo-img {
@@ -686,7 +700,7 @@ code {
   width: 100%;
   height: auto;
   display: block;
-  margin-top: -14.2%;
+  margin-top: -16.6%;
   user-select: none;
   -webkit-user-drag: none;
 }
