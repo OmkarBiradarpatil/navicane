@@ -1,6 +1,7 @@
 #ifndef UNIT_TEST
 
 #include <Arduino.h>
+#include <BLE.h>
 #include "navicane/config/hardware_profile.h"
 #include "navicane/hal/interfaces.h"
 #include "navicane/sensors/mock_sensor.h"
@@ -8,6 +9,7 @@
 #include "navicane/acquisition/sequential_scheduler.h"
 #include "navicane/actuators/servo_controller.h"
 #include "navicane/diagnostics/serial_diagnostics.h"
+#include "navicane/ble/ble_service.h"
 
 // Hardware-specific GPIO & LEDC implementations for ESP32 Arduino framework
 class Esp32Gpio : public navicane::IGpio {
@@ -64,6 +66,7 @@ static Esp32LedcPwm espPwm(0);
 static navicane::SequentialAcquisitionScheduler scheduler;
 static navicane::ServoController servo(&espPwm);
 static navicane::SerialDiagnostics diagnostics(navicane::LogLevel::INFO, serialPrintLine);
+static navicane::NavicaneBleService bleService;
 
 // Keep mock mode active by default until physical Echo voltage protection is verified
 #ifndef NAVICANE_USE_PHYSICAL_SENSORS
@@ -89,11 +92,13 @@ void setup() {
     scheduler.initAll();
 
     servo.init();
+    bleService.init("Navicane-Cane");
 }
 
 void loop() {
     uint32_t now = millis();
     scheduler.tick(now);
+    bleService.publishTelemetry(scheduler.snapshot(), now);
     diagnostics.logSnapshotIfDue(now, scheduler.snapshot(), scheduler.lastCycleDurationMs(), &servo);
 }
 

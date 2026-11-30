@@ -15,9 +15,9 @@
 | **Phase 2A** | Hardware-Independent Firmware HAL, Filtering & Unit Tests | **Verified Complete (Host)** | ✅ 3/3 C++ unit tests passed. |
 | **Phase 2B — Native Unit Tests** | Host-side C++14 tests (`test_phase2a.cpp`, `test_phase2b.cpp`) | **VERIFIED** | ✅ 7/7 unit tests passed (`g++ -std=c++14 -Wall -Wextra`). |
 | **Phase 2B — ESP32 Target Build** | `pio run -d firmware -e esp32dev` | **VERIFIED** | ✅ Compiled and linked `firmware.bin` (RAM 7.3%, Flash 22.6%, exit code 0). |
-| **Phase 2B — Physical Hardware** | Physical 4-sensor & servo bench verification | **PENDING** | ⏳ Blocked on Echo 5V protection, ULDO regulator, and physical wiring confirmation. |
-| **Phase 2B — BLE Telemetry** | Versioned ESP32 `SENSOR_TELEMETRY` separated from `SOS_EVENT` | **PENDING** | ⏳ Not yet implemented. |
-| **Phase 2B — Frontend Dashboard** | Web Bluetooth `SENSOR_TELEMETRY` + Live Sensor Monitoring page | **PENDING** | ⏳ Not yet implemented. |
+| **Phase 2B — Physical Hardware** | Physical 4-sensor & servo bench verification | **PENDING HARDWARE** | ⏳ Blocked on Echo 5V protection, ULDO regulator, and physical wiring confirmation. |
+| **Phase 2C — BLE Telemetry** | Versioned ESP32 `SENSOR_TELEMETRY` separated from `SOS_EVENT` | **IMPLEMENTED / BUILD VERIFIED** | ✅ `TelemetryEncoder` + `NavicaneBleService` (`BLE @ 4.0.0`), 3/3 C++ tests, `esp32dev` build succeeded. |
+| **Phase 2C — Frontend Dashboard** | Web Bluetooth `SENSOR_TELEMETRY` + Live Sensor Monitoring page (`#/sensors`) | **IMPLEMENTED / TESTED / BUILD VERIFIED** | ✅ `telemetryProtocol.js`, `mockTelemetry.js`, `SensorMonitor.jsx`, 5/5 JS tests, `vite build` succeeded. |
 | **Phase 3** | Obstacle Detection, Wall Awareness & Decision Engine | **Pending Phase 2** | Blocked on Phase 2 sensor HAL. |
 | **Phase 4** | Local Alert, Button & Feedback Integration | **Pending Phase 3** | Blocked on Phase 3 decision states. |
 | **Phase 5** | BLE Integration & Companion Mobile Apps | **Pending Phase 4** | Web BLE prototype exists; native mobile pending firmware BLE. |

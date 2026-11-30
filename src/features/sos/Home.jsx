@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Users, MapPin, Radio, Wifi, WifiOff, CheckCircle2, AlertTriangle, ChevronRight } from 'lucide-react'
+import { Users, MapPin, Radio, Wifi, WifiOff, CheckCircle2, AlertTriangle, ChevronRight, Activity } from 'lucide-react'
 import { useRouter } from '../../app/router.jsx'
 import { useStore, readiness } from '../../store/store.jsx'
 import { AppHeader, TabBar } from '../../components/ui/ui.jsx'
@@ -103,6 +103,34 @@ export default function Home() {
           <StatusTile ok={checks.network} icon={checks.network ? <Wifi size={18} /> : <WifiOff size={18} />} label="Network"
             value={checks.network ? 'Online' : 'Offline'} />
         </div>
+
+        <button
+          type="button"
+          className="card"
+          onClick={() => navigate('/sensors')}
+          style={{
+            marginTop: 12,
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            textAlign: 'left',
+            cursor: 'pointer',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span className="st-ico"><Activity size={18} /></span>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 14 }}>Sensor Monitoring</div>
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                {state.bluetooth?.connected ? 'ESP32 BLE Connected' : 'ESP32 BLE Disconnected'}
+              </div>
+            </div>
+          </div>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 700, color: 'var(--lime)' }}>
+            View Sensors <ChevronRight size={16} />
+          </span>
+        </button>
 
         <div style={{ marginTop: 16 }}>
           <button className="btn btn-secondary" onClick={() => navigate('/countdown', { mode: 'test' })}>
