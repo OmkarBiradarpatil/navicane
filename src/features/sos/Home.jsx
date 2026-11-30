@@ -116,19 +116,51 @@ export default function Home() {
             justifyContent: 'space-between',
             textAlign: 'left',
             cursor: 'pointer',
+            color: 'var(--text)',
+            fontFamily: 'inherit',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <span className="st-ico"><Activity size={18} /></span>
             <div>
-              <div style={{ fontWeight: 700, fontSize: 14 }}>Sensor Monitoring</div>
+              <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text)' }}>Sensor Monitoring</div>
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>
                 {state.bluetooth?.connected ? 'ESP32 BLE Connected' : 'ESP32 BLE Disconnected'}
               </div>
             </div>
           </div>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 700, color: 'var(--lime)' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 700, color: 'var(--lime)', whiteSpace: 'nowrap' }}>
             View Sensors <ChevronRight size={16} />
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="card"
+          onClick={() => navigate('/environment')}
+          style={{
+            marginTop: 10,
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            textAlign: 'left',
+            cursor: 'pointer',
+            color: 'var(--text)',
+            fontFamily: 'inherit',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span className="st-ico"><Radio size={18} /></span>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text)' }}>Environmental Awareness</div>
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                State: {state.bluetooth?.connected ? 'MONITORING' : 'UNKNOWN (Offline)'}
+              </div>
+            </div>
+          </div>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 700, color: 'var(--lime)', whiteSpace: 'nowrap' }}>
+            View Env <ChevronRight size={16} />
           </span>
         </button>
 

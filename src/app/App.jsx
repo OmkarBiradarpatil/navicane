@@ -20,6 +20,7 @@ import Webhook from '../features/sos/Webhook.jsx'
 import HistoryScreen from '../features/history/History.jsx'
 import Settings from '../features/settings/Settings.jsx'
 import SensorMonitor from '../features/sensors/SensorMonitor.jsx'
+import EnvironmentAwareness from '../features/environment/EnvironmentAwareness.jsx'
 
 export default function App() {
   const { path, params, navigate } = useRouter()
@@ -76,6 +77,7 @@ export default function App() {
     case '/history': screen = <HistoryScreen />; break
     case '/settings': screen = <Settings />; break
     case '/sensors': screen = <SensorMonitor />; break
+    case '/environment': screen = <EnvironmentAwareness />; break
     default: screen = <Home />
   }
 

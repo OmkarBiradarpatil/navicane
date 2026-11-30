@@ -170,7 +170,7 @@ export default function SensorMonitor() {
 
   return (
     <>
-      <div className="screen" style={{ paddingBottom: 88 }}>
+      <div className="screen" style={{ paddingBottom: 88, background: 'var(--bg)', color: 'var(--text)', minHeight: '100vh', fontFamily: 'inherit' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <button

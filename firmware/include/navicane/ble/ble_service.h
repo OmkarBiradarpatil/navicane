@@ -20,7 +20,9 @@ public:
           initialized_(false),
           seq_(0),
           lastTelemetryMs_(0),
-          telemetryIntervalMs_(150) {}
+          telemetryIntervalMs_(150),
+          lastEnvMs_(0),
+          envIntervalMs_(200) {}
 
     bool init(const char* deviceName = "Navicane-Cane") {
         if (!BLE.begin(deviceName)) {
@@ -70,6 +72,19 @@ public:
         }
     }
 
+    void publishEnvironmentState(const EnvironmentDecision& dec, uint32_t nowMs) {
+        if (!initialized_ || !connected_) return;
+        if ((nowMs - lastEnvMs_) < envIntervalMs_) return;
+        lastEnvMs_ = nowMs;
+
+        char payload[kMaxBlePayloadBytes];
+        size_t len = 0;
+        if (TelemetryEncoder::encodeEnvironmentState(dec, payload, sizeof(payload), &len)) {
+            charTelemetry_.setValue(reinterpret_cast<const uint8_t*>(payload), len);
+            charTelemetry_.notify();
+        }
+    }
+
     bool isConnected() const { return connected_; }
 
 private:
@@ -84,6 +99,8 @@ private:
     uint32_t seq_;
     uint32_t lastTelemetryMs_;
     uint32_t telemetryIntervalMs_;
+    uint32_t lastEnvMs_;
+    uint32_t envIntervalMs_;
 };
 
 } // namespace navicane

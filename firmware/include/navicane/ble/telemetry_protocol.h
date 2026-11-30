@@ -2,6 +2,7 @@
 #define NAVICANE_TELEMETRY_PROTOCOL_H
 
 #include "../environment/environment_state.h"
+#include "../intelligence/environment_decision_engine.h"
 #include <stdio.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -87,6 +88,58 @@ public:
             degradedCount,
             fwVersion ? fwVersion : "0.0.0");
         return written > 0 && static_cast<size_t>(written) < maxLen;
+    }
+
+    static const char* envStateName(EnvironmentState st) {
+        switch (st) {
+            case EnvironmentState::INITIALIZING: return "INITIALIZING";
+            case EnvironmentState::NORMAL_OBSERVATION: return "NORMAL_OBSERVATION";
+            case EnvironmentState::OBSTACLE_PRESENT: return "OBSTACLE_PRESENT";
+            case EnvironmentState::MULTIPLE_OBSTACLES: return "MULTIPLE_OBSTACLES";
+            case EnvironmentState::WALL_TRACKING: return "WALL_TRACKING";
+            case EnvironmentState::POSSIBLE_WALL_END: return "POSSIBLE_WALL_END";
+            case EnvironmentState::REASSESSING: return "REASSESSING";
+            case EnvironmentState::SENSOR_DEGRADED: return "SENSOR_DEGRADED";
+            default: return "ENVIRONMENT_UNKNOWN";
+        }
+    }
+
+    static const char* wallStateName(WallState st) {
+        switch (st) {
+            case WallState::WALL_TRACKING: return "TRACKING";
+            case WallState::WALL_TRANSITION_CANDIDATE: return "POSSIBLE_END";
+            case WallState::WALL_END_CONFIRMED: return "END_CONFIRMED";
+            case WallState::REASSESSING: return "REASSESSING";
+            default: return "UNKNOWN";
+        }
+    }
+
+    static bool encodeEnvironmentState(
+        const EnvironmentDecision& dec,
+        char* outBuf,
+        size_t maxLen,
+        size_t* outLen = nullptr) {
+        if (!outBuf || maxLen < 64) return false;
+        int written = snprintf(
+            outBuf, maxLen,
+            "{\"v\":%u,\"type\":\"ENVIRONMENT_STATE\",\"seq\":%lu,\"ts\":%lu,"
+            "\"state\":\"%s\",\"q\":%u,\"f\":%u,\"l\":%u,\"r\":%u,"
+            "\"lw\":\"%s\",\"rw\":\"%s\",\"g\":%u,\"ev\":%u}",
+            kBleProtocolVersion,
+            static_cast<unsigned long>(dec.sequence),
+            static_cast<unsigned long>(dec.timestampMs),
+            envStateName(dec.state),
+            dec.qualityScore,
+            static_cast<unsigned>(dec.front.state),
+            static_cast<unsigned>(dec.left.state),
+            static_cast<unsigned>(dec.right.state),
+            wallStateName(dec.leftWall.state),
+            wallStateName(dec.rightWall.state),
+            static_cast<unsigned>(dec.ground.state),
+            static_cast<unsigned>(dec.latestEvent.type));
+        if (written < 0 || static_cast<size_t>(written) >= maxLen) return false;
+        if (outLen) *outLen = static_cast<size_t>(written);
+        return true;
     }
 
 private:
