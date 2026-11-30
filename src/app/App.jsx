@@ -29,6 +29,7 @@ import Settings from '../features/settings/Settings.jsx'
 import SensorMonitor from '../features/sensors/SensorMonitor.jsx'
 import EnvironmentAwareness from '../features/environment/EnvironmentAwareness.jsx'
 import AlertCenter from '../features/alerts/AlertCenter.jsx'
+import VirtualDeviceLab from '../features/virtual-lab/VirtualDeviceLab.jsx'
 
 export default function App() {
   const { path, params, navigate } = useRouter()
@@ -52,7 +53,7 @@ export default function App() {
   }, [setAuth, navigate])
 
   useEffect(() => {
-    const publicRoutes = ['/welcome', '/onboarding', '/auth/register', '/auth/forgot-password']
+    const publicRoutes = ['/welcome', '/onboarding', '/auth/register', '/auth/forgot-password', '/virtual-device-lab']
     const isDemo = new URLSearchParams(window.location.search).get('demo')
     const isAuthenticated = Boolean(auth?.token && auth?.user)
     if (!isAuthenticated && !state.onboarded && !publicRoutes.includes(path) && !isDemo) {
@@ -94,6 +95,7 @@ export default function App() {
     case '/sensors': screen = <SensorMonitor />; break
     case '/environment': screen = <EnvironmentAwareness />; break
     case '/alerts': screen = <AlertCenter />; break
+    case '/virtual-device-lab': screen = <VirtualDeviceLab />; break
     default: screen = <Home />
   }
 

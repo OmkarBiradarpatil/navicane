@@ -1,4 +1,4 @@
-import { LayoutDashboard, ShieldAlert, Radio, Users, MapPin, Send, User } from 'lucide-react'
+import { LayoutDashboard, ShieldAlert, Radio, Users, MapPin, Send, User, FlaskConical } from 'lucide-react'
 import { useRouter } from '../../app/router.jsx'
 
 const ITEMS = [
@@ -9,6 +9,7 @@ const ITEMS = [
   { key: 'locations', label: 'Locations', path: '/locations', icon: MapPin },
   { key: 'deliveries', label: 'Deliveries', path: '/deliveries', icon: Send },
   { key: 'profile', label: 'Profile', path: '/profile', icon: User },
+  { key: 'lab', label: 'Virtual Lab', path: '/virtual-device-lab', icon: FlaskConical },
 ]
 
 export default function DashboardNav({ active }) {

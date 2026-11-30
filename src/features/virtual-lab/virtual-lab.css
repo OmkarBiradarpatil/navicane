@@ -1,0 +1,579 @@
+/* NAVICANE Virtual Device Lab Styles
+ * Reference-driven styling matching the official screenshot.
+ * Pure light-mode, responsive, mobile-first design.
+ */
+
+.vlab-shell {
+  min-height: 100vh;
+  background-color: #F8FAFC;
+  color: #0F172A;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  padding-bottom: 90px;
+  position: relative;
+}
+
+/* --- Top Application Header --- */
+.vlab-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: #FFFFFF;
+  border-bottom: 1px solid #F1F5F9;
+  position: sticky;
+  top: 0;
+  z-index: 40;
+}
+
+.vlab-topbar-left, .vlab-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.vlab-icon-btn {
+  background: none;
+  border: none;
+  padding: 6px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #334155;
+  transition: background-color 0.15s;
+}
+
+.vlab-icon-btn:hover {
+  background-color: #F1F5F9;
+}
+
+.vlab-topbar-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.vlab-brand-title {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+  color: #0F172A;
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+
+.vlab-brand-subtitle {
+  font-size: 9.5px;
+  color: #64748B;
+  font-weight: 500;
+  letter-spacing: 0.1px;
+}
+
+.vlab-avatar-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #EEF2FF;
+  border: 1.5px solid #818CF8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #4F46E5;
+  cursor: pointer;
+}
+
+.vlab-bell-wrapper {
+  position: relative;
+}
+
+.vlab-bell-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  background-color: #EF4444;
+  border-radius: 50%;
+  border: 1.5px solid #FFFFFF;
+}
+
+/* --- Main Page Container --- */
+.vlab-container {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+/* Page Header */
+.vlab-page-header {
+  margin-bottom: 16px;
+}
+
+.vlab-page-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.vlab-page-title-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vlab-page-title {
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  color: #0F172A;
+  margin: 0;
+}
+
+.vlab-sim-badge {
+  background-color: #FFEDD5;
+  color: #C2410C;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+}
+
+.vlab-page-subtitle {
+  font-size: 12.5px;
+  color: #64748B;
+  margin: 0;
+  padding-left: 2px;
+}
+
+/* --- Card Primitive --- */
+.vlab-card {
+  background: #FFFFFF;
+  border-radius: 18px;
+  border: 1px solid #F1F5F9;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+  padding: 16px;
+  margin-bottom: 12px;
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+
+/* Virtual ESP32 Device Card */
+.vlab-esp-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+}
+
+.vlab-esp-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.vlab-esp-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0F172A;
+  margin-bottom: 6px;
+}
+
+.vlab-esp-connected-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background-color: #DCFCE7;
+  color: #15803D;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  margin-bottom: 5px;
+}
+
+.vlab-esp-device-id {
+  font-size: 11.5px;
+  color: #64748B;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Status 4-Grid Cards */
+.vlab-status-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.vlab-stat-card {
+  background: #FFFFFF;
+  border-radius: 16px;
+  border: 1px solid #F1F5F9;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+  padding: 12px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 5px;
+}
+
+.vlab-stat-icon-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+}
+
+.vlab-stat-val {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #0F172A;
+  letter-spacing: -0.3px;
+  line-height: 1.15;
+}
+
+.vlab-stat-val-sm {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #0F172A;
+  line-height: 1.15;
+}
+
+.vlab-stat-label {
+  font-size: 10.5px;
+  color: #64748B;
+  font-weight: 500;
+}
+
+/* Section Card Headers */
+.vlab-card-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.vlab-card-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0F172A;
+  margin: 0 0 2px 0;
+}
+
+.vlab-card-subtitle {
+  font-size: 12px;
+  color: #64748B;
+  margin: 0;
+}
+
+/* Sensor Rows */
+.vlab-sensor-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid #F8FAFC;
+}
+
+.vlab-sensor-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.vlab-sensor-row-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.vlab-sensor-label-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1E293B;
+}
+
+.vlab-value-box {
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  padding: 3px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0F172A;
+  min-width: 58px;
+  text-align: center;
+}
+
+/* Range Slider Styling */
+.vlab-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 4px;
+  background: #E2E8F0;
+  outline: none;
+  cursor: pointer;
+  margin: 4px 0;
+}
+
+.vlab-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 3px solid #FF6B00;
+  box-shadow: 0 1px 4px rgba(255, 107, 0, 0.4);
+  cursor: pointer;
+  transition: transform 0.1s;
+}
+
+.vlab-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+.vlab-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 3px solid #FF6B00;
+  box-shadow: 0 1px 4px rgba(255, 107, 0, 0.4);
+  cursor: pointer;
+}
+
+/* Toggle Pill Group */
+.vlab-toggle-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vlab-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 8px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.15s;
+  min-width: 70px;
+}
+
+.vlab-toggle-btn.active {
+  background: #FF6B00;
+  border-color: #FF6B00;
+  color: #FFFFFF;
+  font-weight: 700;
+}
+
+/* Device Controls (Events) */
+.vlab-event-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.vlab-sos-btn {
+  background: linear-gradient(135deg, #FF7A00 0%, #FF4D00 100%);
+  border: none;
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #FFFFFF;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(255, 77, 0, 0.3);
+  transition: transform 0.15s, box-shadow 0.15s;
+  text-align: left;
+}
+
+.vlab-sos-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 14px rgba(255, 77, 0, 0.4);
+}
+
+.vlab-sos-btn:active {
+  transform: translateY(0);
+}
+
+.vlab-sos-btn-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.vlab-sos-btn-sub {
+  font-size: 10.5px;
+  opacity: 0.9;
+  font-weight: 500;
+}
+
+.vlab-assistant-btn {
+  background: #FFFFFF;
+  border: 1.5px solid #FF7A00;
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #0F172A;
+  cursor: pointer;
+  transition: background-color 0.15s, transform 0.15s;
+  text-align: left;
+}
+
+.vlab-assistant-btn:hover {
+  background-color: #FFF7ED;
+  transform: translateY(-1px);
+}
+
+.vlab-assistant-btn:active {
+  transform: translateY(0);
+}
+
+.vlab-assistant-btn-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: #0F172A;
+}
+
+.vlab-assistant-btn-sub {
+  font-size: 10.5px;
+  color: #64748B;
+  font-weight: 500;
+}
+
+/* Scenario Simulation */
+.vlab-scenario-btn {
+  width: 100%;
+  background: #F3E8FF;
+  border: 1px solid #E9D5FF;
+  border-radius: 12px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #6D28D9;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s, transform 0.15s;
+}
+
+.vlab-scenario-btn:hover {
+  background: #EDE9FE;
+  transform: translateY(-1px);
+}
+
+.vlab-scenario-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* --- Live Timeline Section --- */
+.vlab-timeline-wrap {
+  margin-top: 14px;
+}
+
+.vlab-timeline-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid #F1F5F9;
+  font-size: 12px;
+}
+
+.vlab-timeline-time {
+  color: #64748B;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.vlab-timeline-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.vlab-timeline-badge-info { background: #EEF2FF; color: #4338CA; }
+.vlab-timeline-badge-warn { background: #FEF3C7; color: #92400E; }
+.vlab-timeline-badge-success { background: #DCFCE7; color: #15803D; }
+.vlab-timeline-badge-sos { background: #FEE2E2; color: #B91C1C; }
+
+.vlab-timeline-text {
+  flex: 1;
+  color: #334155;
+  line-height: 1.35;
+}
+
+/* --- Bottom Navigation Bar --- */
+.vlab-bottom-nav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  max-width: 520px;
+  margin: 0 auto;
+  background: #FFFFFF;
+  border-top: 1px solid #F1F5F9;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  padding: 8px 6px 14px 6px;
+  z-index: 50;
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.03);
+}
+
+.vlab-nav-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: none;
+  border: none;
+  padding: 4px 8px;
+  border-radius: 12px;
+  cursor: pointer;
+  color: #64748B;
+  font-size: 10.5px;
+  font-weight: 500;
+  transition: color 0.15s, background-color 0.15s;
+  min-width: 58px;
+}
+
+.vlab-nav-item:hover {
+  color: #0F172A;
+}
+
+.vlab-nav-item.active {
+  background-color: #FFF3EB;
+  color: #EA580C;
+  font-weight: 700;
+}
