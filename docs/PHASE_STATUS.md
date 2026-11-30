@@ -1,0 +1,39 @@
+# NAVICANE — Phase Status Tracker
+
+**Specification:** `NAVICANE_Unified_Implementation_Plan_v1.1.md`  
+**Status Labels (per v1.1 §0):**
+- **Verified** — Tested on the actual target hardware or real service and supported by recorded evidence.
+- **Implemented — verification pending** — Code exists, but the required physical/platform/service test has not yet been completed.
+- **Blocked** — A hardware fact, product decision, access credential, API contract, or dependency is missing.
+- **Not in scope** — Explicitly excluded from the agreed prototype.
+
+---
+
+## Phases 1–5 (Developer A Ownership)
+
+| Phase | Scope | Current Status | Notes |
+|---|---|---|---|
+| **Phase 1** | Repository audit, hardware discovery & contract freeze | **Blocked** | Hardware inventory, pin map, sensor specs, and frozen BLE/API contracts not yet added to repo |
+| **Phase 2** | ESP32 sensor acquisition & HAL | **Blocked** | Depends on Phase 1 hardware inventory & firmware setup |
+| **Phase 3** | Obstacle detection, wall awareness & decision engine | **Blocked** | Depends on Phase 2 validated sensor readings |
+| **Phase 4** | Local alert, button & feedback integration | **Blocked** | Depends on Phase 1 actuator/button specs & Phase 3 |
+| **Phase 5** | BLE integration & Android/iOS companion apps | **Blocked** | Browser Web Bluetooth prototype exists (`src/devices/ble/ble.js`), but native Android/iOS apps and frozen BLE GATT contract are pending |
+
+---
+
+## Phases 6–10 (Developer B Ownership — `feature/phases-6-10`)
+
+| Phase | Scope | Current Status | Prerequisites & Blockers | Key Deliverables |
+|---|---|---|---|---|
+| **Phase 6** | Backend, database & SOS orchestration | **Blocked** (Foundation ready to start) | **Prereq:** Repository audit complete (`docs/PHASES_6_10_REPOSITORY_AUDIT.md`). **Blocker for full ingestion:** Frozen device identity & BLE/API event contract from Developer A. | PostgreSQL schema/migrations, `/api/v1/*` + OpenAPI, persisted SOS state machine, idempotent event ingestion, durable 10-min scheduler/worker, audit logs, auth tests |
+| **Phase 7** | Telegram caregiver workflow & web app | **Blocked** | **Prereq:** Phase 6 backend & SOS state machine. **Blocker:** Telegram Bot token/test bot credentials and final Telegram message model decision (v1.1 §13 #16). | Single-use caregiver linking codes, Telegram webhook & inline stop control, delivery tracking, authenticated web dashboard reflecting backend truth (preserving existing landing page) |
+| **Phase 8** | Security, privacy, reliability & failure recovery | **Blocked** | **Prereq:** Phases 6–7 implemented. **Blocker:** Production hosting/retention policy decisions (v1.1 §13 #19–20). | Threat model, IDOR/authorization tests, rate limiting, failure-mode test matrix, monitoring, backup/restore evidence, operational runbook |
+| **Phase 9** | Full physical & E2E validation (Joint) | **Blocked** | **Prereq:** Phases 1–8 complete. **Blocker:** Physical ESP32 cane assembly, Android/iOS test phones, test Telegram bot. | E2E test report (`docs/REAL_WORLD_SCENARIO_TESTS.md`), failure scenario results, capability matrix |
+| **Phase 10** | Release, deployment & handover | **Blocked** | **Prereq:** Phase 9 exit criteria passed. | Production backend/DB/worker/web deployment, Telegram webhook, smoke tests, user/caregiver guides, release tag |
+
+---
+
+## Pre-Phase Existing Baseline (Verified on `main` at `2710cd3`)
+
+- **Landing Page & Auth UI (`src/features/sos/Welcome.jsx`, `Register.jsx`, `ForgotPassword.jsx`):** **Verified** (Playwright desktop/mobile responsive checks, `npm run build`).
+- **Prototype Relay (`relay/server.mjs`):** **Verified** locally (`npm run test:relay` passes `/health`, `401` auth, `POST /trigger`, WS `/subscribe`).

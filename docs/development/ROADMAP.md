@@ -9,7 +9,9 @@
   - Branding: Update `manifest.webmanifest`, `index.html`, and UI copy from OpenSOS to Navicane while preserving `LICENSE` and attribution.
 
 ## B. Milestones
-1. **M1 — Baseline (Current):** Independent Navicane Git repo, verified local dev/build, relay verified, ESP32 specs documented.
-2. **M2 — ESP32 Firmware & Hardware Link:** Implement ESP32 BLE GATT Notify + Wi-Fi `POST /trigger` firmware; test against local relay and Chrome Web Bluetooth.
-3. **M3 — Transport Resilience:** Add WebSocket auto-reconnect, BLE reconnect, and trigger deduplication.
-4. **M4 — Navicane Rebrand & Deployment:** Rebrand UI/PWA manifest, configure production `wss://` relay and verified Resend domain.
+1. **M1 — Baseline (Complete):** Independent Navicane Git repo, verified local dev/build, relay verified, landing hero + auth UI verified on `main`.
+2. **M2 — Phases 6–10 Governance & Audit (Complete on `feature/phases-6-10`):** Repository audited against `NAVICANE_Unified_Implementation_Plan_v1.1.md` (`docs/PHASES_6_10_REPOSITORY_AUDIT.md`, `docs/PHASE_STATUS.md`).
+3. **M3 — Phase 6 (Backend, DB & SOS Orchestration):** PostgreSQL schema + migrations, `/api/v1/*` + OpenAPI, persisted SOS state machine, event idempotency, durable 10-minute scheduler/worker, audit logs.
+4. **M4 — Phase 7 (Telegram Caregiver Workflow & Web Dashboard):** Single-use Telegram linking codes, bot notifications, authorized inline stop-location-sharing, authenticated dashboard backed by canonical APIs.
+5. **M5 — Phase 8 (Security, Privacy & Failure Recovery):** Threat model, IDOR/auth tests, rate limiting, stop/update race & worker restart verification, backup/restore.
+6. **M6 — Phases 9–10 (Joint E2E Validation & Release):** Physical ESP32 + Android/iOS + backend + Telegram validation, deployment runbook, and handover.
