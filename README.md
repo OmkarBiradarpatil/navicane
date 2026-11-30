@@ -1,253 +1,247 @@
-# NAVICANE
+<div align="center">
 
-**Assistive Smart-Cane & Connected Emergency Response Platform**
+<img src="public/brand/navicane-banner.svg" alt="NAVICANE Banner" width="100%" />
 
-NAVICANE combines local, offline-first environmental obstacle/wall awareness on an **ESP32 smart cane** with a **connected emergency-assistance pipeline** spanning Bluetooth Low Energy (BLE), Android/iOS companion apps, an authoritative backend, a Telegram caregiver workflow, and a web dashboard.
+<h3>Assistive Smart-Cane &amp; Connected Emergency Response Ecosystem</h3>
 
-> **Authoritative Specification:** `NAVICANE_Unified_Implementation_Plan_v1.1.md`
+<p>
+  <strong>Offline-first ESP32 obstacle &amp; wall intelligence paired with BLE GATT telemetry, native Android/iOS companion apps, and an installable React/Vite emergency PWA.</strong>
+</p>
 
----
+<p>
+  <img src="https://img.shields.io/badge/Hardware-ESP32%20Dev%20Module-0d3b26?style=for-the-badge&logo=espressif&logoColor=white" alt="ESP32 Dev Module" />
+  <img src="https://img.shields.io/badge/BLE%20Protocol-GATT%20v1%20(FE60)-16a34a?style=for-the-badge&logo=bluetooth&logoColor=white" alt="BLE GATT v1" />
+  <img src="https://img.shields.io/badge/Web%20PWA-React%2018%20%2B%20Vite%205-2563eb?style=for-the-badge&logo=react&logoColor=white" alt="React 18 + Vite 5" />
+  <img src="https://img.shields.io/badge/Android-Kotlin%20%2B%20Compose-15803d?style=for-the-badge&logo=android&logoColor=white" alt="Android Kotlin" />
+  <img src="https://img.shields.io/badge/iOS-Swift%20%2B%20CoreBluetooth-334155?style=for-the-badge&logo=apple&logoColor=white" alt="iOS Swift" />
+  <img src="https://img.shields.io/badge/License-MIT-475569?style=for-the-badge" alt="MIT License" />
+</p>
 
-## Table of Contents
+<p>
+  <a href="#system-architecture">Architecture</a> •
+  <a href="#implementation--verification-matrix">Phase Status</a> •
+  <a href="#ble-gatt-protocol-v1">BLE Protocol</a> •
+  <a href="#hardware--arduino-ide-quickstart">ESP32 &amp; Arduino</a> •
+  <a href="#quickstart--verification-commands">Quickstart</a> •
+  <a href="#governance--engineering-documentation">Documentation</a>
+</p>
 
-1. [Two Operating Pillars](#two-operating-pillars)
-2. [Product Boundaries](#product-boundaries)
-3. [System Architecture](#system-architecture)
-4. [Implementation Phases & Team Ownership](#implementation-phases--team-ownership)
-5. [Current Verified Baseline](#current-verified-baseline)
-6. [Repository Structure](#repository-structure)
-7. [Local Installation & Commands](#local-installation--commands)
-8. [Environment Configuration](#environment-configuration)
-9. [Security & Privacy Principles](#security--privacy-principles)
-10. [Deployment](#deployment)
-11. [License & Third-Party Attribution](#license--third-party-attribution)
-
----
-
-## Two Operating Pillars
-
-### Pillar A — Local Smart-Cane Assistance (ESP32)
-Time-critical obstacle detection, wall-awareness tracking, and local buzzer/vibration/LED feedback run **directly on the ESP32** and must operate independently of:
-- A paired phone being connected
-- Internet connectivity
-- Backend, database, or Telegram availability
-
-### Pillar B — Emergency & Connected Assistance
-Physical SOS and assistant buttons communicate over BLE to a paired mobile app, which forwards authenticated events to the authoritative NAVICANE backend:
-- Persisted SOS session lifecycle (`IDLE → STARTING → ACTIVE → ACTIVE_WITH_DEGRADED_LOCATION → STOPPING → STOPPED`)
-- Phone-based GPS location capture (unless a verified stick GPS source is added)
-- Initial Telegram emergency alerts to authorized caregivers (even if location is unavailable)
-- Periodic location updates at the agreed **10-minute cadence** while sharing remains active
-- Authorized, atomic **Stop location sharing** control (distinct from resolving the emergency)
-- Voice-command/assistant fallback, walking navigation handoff, and calling handoff
+</div>
 
 ---
 
-## Product Boundaries
+## Executive Overview
 
-NAVICANE is an assistive prototype—not a substitute for a trained mobility aid, orientation-and-mobility instruction, a guide dog, emergency services, or a certified medical/safety device. It does not guarantee collision avoidance, pedestrian identification, or emergency response.
+**NAVICANE** is a modular assistive-technology prototype engineered around two strict architectural guarantees:
+
+1. **Pillar A — Autonomous Local Smart-Cane Intelligence (ESP32):**  
+   Four-channel ultrasonic acquisition (`FRONT`, `LEFT`, `RIGHT`, `DOWNWARD`), median filtering, hysteresis-stabilized obstacle detection, lateral wall-ending detection, and multimodal alert arbitration (buzzer, haptic vibration, status LED) execute **100% locally on the ESP32**. Local safety warnings never depend on a phone, BLE link, internet connection, or cloud service.
+2. **Pillar B — Connected Emergency & Companion Ecosystem (BLE + Mobile + Web + Relay):**  
+   Physical SOS and assistant button events are strictly isolated from routine sensor telemetry over a versioned **BLE GATT v1** interface (`0000FE60`), consumed uniformly by the **Native Android (Kotlin)** app, **Native iOS (Swift/CoreBluetooth)** app, and **React/Vite Web PWA**, with prototype relay/auth support via **Node.js**.
+
+> [!IMPORTANT]
+> **Product Boundary Disclaimer:** NAVICANE is an academic/engineering assistive prototype—not a certified medical device, guide dog, or substitute for professional Orientation & Mobility (O&M) training or emergency services. It does not claim guaranteed collision avoidance or human/pedestrian classification from ultrasonic sensors.
 
 ---
 
 ## System Architecture
 
-```text
-                    NAVICANE PHYSICAL STICK (ESP32)
-  +--------------------------------------------------------+
-  | Sensors (models/mounting frozen in Phase 1)            |
-  | SOS button | Assistant button | Battery/status          |
-  | Buzzer | Vibration motor(s) | LED (if fitted)           |
-  |  - Local obstacle/wall decision loop (offline-safe)    |
-  |  - BLE GATT service / event IDs / acknowledgements       |
-  +---------------------------+----------------------------+
-                              |
-                         Bluetooth LE
-                              |
-                  +-----------+-----------+
-                  |                       |
-             Android app              iOS app
-                  |                       |
-                  +-----------+-----------+
-                              |
-                         HTTPS APIs
-                              |
-                     NAVICANE BACKEND
-             +--------------------------------+
-             | Auth, users, devices, pairing  |
-             | Persisted SOS state machine    |
-             | Location & audit records       |
-             | Durable 10-min job scheduler   |
-             | Caregiver auth & Telegram bot  |
-             +-----------+--------------------+
-                         |             |
-                    PostgreSQL     Telegram Bot API
-                         |             |
-                    Web App       Authorized Caregiver
+```mermaid
+flowchart TB
+  subgraph Cane["ESP32 Dev Module (Offline-Safe Local Safety Loop)"]
+    Sens["4x Ultrasonic Channels<br/>FRONT • LEFT • RIGHT • DOWNWARD"] --> Sched["Sequential Scheduler<br/>15ms Acoustic Quiet Guard"]
+    Sched --> Filter["SensorValidator + MedianFilter&lt;3&gt;"]
+    Filter --> Intel["Phase 3 Intelligence<br/>ObstacleDetector • WallTracker • GroundMonitor"]
+    Intel --> Engine["EnvironmentDecisionEngine + AlertManager"]
+    Btn["Debounced Buttons<br/>SOS (1.5s Hold) • Assistant"] --> Engine
+    Engine --> Act["Multimodal Feedback<br/>Buzzer • Vibration • LED • Servo (GPIO 18)"]
+    Engine -.->|"Non-blocking JSON Frames"| BLE["BLE GATT Server (MTU 247)<br/>Service FE60 • Chars FE61–FE65"]
+  end
+
+  BLE <-->|"Bluetooth LE"| Android["Native Android App<br/>Kotlin • Compose • BluetoothGatt<br/>GPS + Maps/Dialer Handoffs"]
+  BLE <-->|"CoreBluetooth"| iOS["Native iOS App<br/>Swift • SwiftUI • CoreLocation<br/>(Xcode Build Pending macOS)"]
+  BLE <-->|"Web Bluetooth (Chromium)"| Web["Navicane Web PWA<br/>React 18 • Vite 5<br/>Home • Sensors • Environment • Alerts"]
+
+  Web <-->|"HTTPS / WSS"| Relay["Node.js Prototype Relay (:8787)<br/>Auth • /trigger • /alert • /subscribe"]
+  Android -.->|"Phase 6 Target"| Backend["Authoritative Backend &amp; Telegram Bot<br/>(Scheduled in Phases 6–7)"]
 ```
 
-### Component Authority
+### Component Authority Matrix
 
-| Component | Authoritative Responsibility | Must Not Own |
-|---|---|---|
-| **ESP32 Firmware** | Sensor sampling, filtering, local obstacle/wall logic, local alerts, button events, BLE GATT | Telegram tokens, cloud credentials, caregiver DB, phone GPS |
-| **Android / iOS Apps** | BLE central / CoreBluetooth, OS permissions, phone location, backend API calls, OS handoffs | Primary real-time obstacle decision loop |
-| **Backend** | Users, device ownership, caregiver authorization, SOS lifecycle, location records, durable scheduling, audit & delivery state | Claiming phone GPS without the phone |
-| **Telegram Bot** | Authorized caregiver notifications & inline Stop action | Source of truth for session state or authorization |
-| **Web App** | User/caregiver administration and monitoring visibility | Authoritative security enforcement |
-
----
-
-## Implementation Phases & Team Ownership
-
-### Developer A — Hardware, Firmware & Mobile (Phases 1–5)
-1. **Phase 1:** Repository audit, hardware discovery, pin/sensor/BLE contract freeze
-   - [Hardware Inventory & Pin Contract](docs/HARDWARE_INVENTORY.md)
-   - [Sensor Integration Contract](docs/SENSOR_INTEGRATION_CONTRACT.md)
-   - [Product Requirements & Traceability Matrix](docs/PRODUCT_REQUIREMENTS.md)
-   - [Obstacle Detection Specification](docs/OBSTACLE_DETECTION_SPECIFICATION.md)
-   - [Wall Awareness & Transition Logic](docs/WALL_AWARENESS_LOGIC.md)
-   - [Alert & Vibration Protocol](docs/ALERT_AND_VIBRATION_PROTOCOL.md)
-   - [BLE Protocol Specification](docs/BLE_PROTOCOL.md)
-   - [Backend API Contract](docs/API_CONTRACT.md)
-   - [SOS State Machine & Cadence](docs/SOS_STATE_MACHINE.md)
-   - [Mobile Capability Matrix](docs/ANDROID_IOS_CAPABILITY_MATRIX.md)
-   - [Security & Privacy Specification](docs/SECURITY_AND_PRIVACY.md)
-   - [Comprehensive Test Strategy](docs/TEST_STRATEGY.md)
-   - [Real-World Scenario Tests](docs/REAL_WORLD_SCENARIO_TESTS.md)
-   - [Phase Status Dashboard](docs/PHASE_STATUS.md)
-2. **Phase 2:** ESP32 sensor acquisition and hardware abstraction layer
-3. **Phase 3:** Obstacle detection, wall awareness, and local decision engine
-4. **Phase 4:** Local alert arbitration, physical feedback, and button handling
-5. **Phase 5:** BLE GATT integration and Android (Kotlin) / iOS (CoreBluetooth) companion apps
-
-### Developer B — Backend, Telegram, Web & Release (Phases 6–10)
-6. **Phase 6:** Authoritative backend, database migrations, `/api/v1/*` + OpenAPI, persisted SOS state machine, idempotent event ingestion, and durable 10-minute scheduler
-7. **Phase 7:** Telegram caregiver linking (single-use codes), SOS/location notifications, authorized stop control, and authenticated web dashboard
-8. **Phase 8:** Security, privacy, IDOR/authorization tests, rate limiting, failure-mode recovery, and backup/restore verification
-9. **Phase 9 (Joint):** Full physical and end-to-end validation on assembled cane, Android/iOS devices, real database, and test Telegram bot
-10. **Phase 10:** Production deployment, monitoring, smoke tests, user/caregiver documentation, and handover
+| Layer | Owns | Must Never Own |
+| :--- | :--- | :--- |
+| **ESP32 Firmware** (`firmware/`) | Sequential sensor sampling, filtering, obstacle/wall state machines, alert priority arbitration, local actuators, BLE GATT server | Telegram bot tokens, cloud credentials, phone GPS, caregiver database |
+| **Native Mobile Apps** (`mobile/`) | `BluetoothGatt` / `CoreBluetooth` central, runtime BLE/GPS permissions, phone GPS capture, offline SOS queue, OS dialer/maps handoffs | Real-time local obstacle/wall safety decisions |
+| **Web Application** (`src/`) | Live Sensor Monitoring (`#/sensors`), Environment Awareness (`#/environment`), Feedback & Alerts (`#/alerts`), SOS dashboard, Companion App info | Authoritative security enforcement or local cane feedback timing |
+| **Prototype Relay** (`relay/`) | Local HTTP/WebSocket SOS trigger broadcast, Resend email dispatch, prototype auth | Production PostgreSQL persistence or 10-minute durable job scheduling (Phase 6) |
 
 ---
 
-## Current Verified Baseline
+## Implementation & Verification Matrix
 
-What is currently **Verified** in this repository (`main`):
-- **Web Frontend (`src/`):** React 18 + Vite 5 mobile-first PWA (`450px` centered frame on desktop) with completed **NAVICANE** hero & auth UI (`Welcome`, `Register`, `ForgotPassword`), `CaregiverDashboard`, `Home`, `Countdown`, `Alert`, `Contacts`, `Trigger` (Web Bluetooth & WebSocket scaffolding), `History`, and `Settings`.
-- **Prototype Relay (`relay/server.mjs`):** Dependency-free Node.js `>=18` server providing `/health`, `/trigger`, `/subscribe` (WebSocket), `/alert` (Resend email), and `/auth/*` (`scryptSync` + HMAC-SHA256).
+Status labels follow the NAVICANE engineering governance standard—build verification and host tests are strictly separated from physical hardware validation.
 
-> **Note:** Authoritative PostgreSQL persistence, `/api/v1/*` OpenAPI endpoints, durable 10-minute scheduling, Telegram Bot integration, ESP32 firmware, and native Android/iOS apps are gated by Phases 1–10 and tracked in `docs/PHASE_STATUS.md` on `feature/phases-6-10`.
+| Phase | Scope | Software / Build Status | Verified Evidence | Hardware / Platform Gate |
+| :--- | :--- | :--- | :--- | :--- |
+| **Phase 1 & 1.1** | Repository audit, electrical safety validation & contract freeze | **VERIFIED COMPLETE** | 14 frozen contracts in `docs/`, strapping-pin & ULDO dropout audits | Confirmed board target: **ESP32 Dev Module** |
+| **Phase 2A** | Firmware HAL, `MockSensor`, `SensorValidator`, `MedianFilter<3>` | **IMPLEMENTED / TESTED** | `test_phase2a.cpp`: **3/3 PASS** (`g++ -std=c++14 -Wall -Wextra`) | Host simulation verified |
+| **Phase 2B** | 4-ch Ultrasonic driver, sequential scheduler, servo, diagnostics | **IMPLEMENTED / TESTED / BUILD VERIFIED** | `test_phase2b.cpp`: **4/4 PASS**; `esp32dev` build **Exit Code 0** | **PENDING HARDWARE** (Echo 5V protection) |
+| **Phase 2C** | ESP32 BLE GATT (`FE60`), protocol v1, Web BLE & `#/sensors` UI | **IMPLEMENTED / TESTED / BUILD VERIFIED** | `test_phase2c.cpp`: **3/3 PASS**; `test-ble-telemetry.mjs`: **5/5 PASS** | **PENDING HARDWARE** (Physical BLE pairing) |
+| **Phase 3** | Obstacle detector, wall tracker/ending, ground monitor & `#/environment` | **IMPLEMENTED / TESTED / BUILD VERIFIED** | `test_phase3.cpp`: **3/3 PASS**; `esp32dev` + `vite build` **Exit Code 0** | **PENDING HARDWARE** (Physical calibration) |
+| **Phase 4** | Alert priority engine, buzzer/vib/LED, buttons & `#/alerts` | **IMPLEMENTED / TESTED / BUILD VERIFIED** | `test_phase4.cpp`: **3/3 PASS**; `esp32dev` + `vite build` **Exit Code 0** | **PENDING HARDWARE** (Driver circuits & buttons) |
+| **Phase 5 (Android)** | Native Kotlin + Jetpack Compose + `BluetoothGatt` + GPS | **IMPLEMENTED / TESTED / BUILD VERIFIED** | `gradle testDebugUnitTest assembleDebug`: **4/4 tests**, `app-debug.apk` (`8.8 MB`) | **PENDING HARDWARE** (Physical cane BLE) |
+| **Phase 5 (iOS)** | Native Swift + CoreBluetooth + SwiftUI + `CoreLocation` + XCTest | **IMPLEMENTED** | `NavicaneCore`, `NavicaneApp`, `Info.plist`, `TelemetryProtocolTests.swift` | **PENDING MACOS** (Requires macOS/Xcode build) |
+| **Arduino Export** | Single-file integrated `.ino` (`NAVICANE_ESP32_FIRMWARE.ino`) | **IMPLEMENTED / BUILD VERIFIED** | `pio ci --board esp32dev`: **Exit Code 0** (`RAM 13.2%`, `Flash 86.0%`) | **PENDING HARDWARE** (`NAVICANE_USE_PHYSICAL_SENSORS=0`) |
+| **Phases 6–10** | PostgreSQL backend, durable 10-min scheduler, Telegram bot, field tests | **IN PLANNING** | API & SOS state contracts drafted in `docs/API_CONTRACT.md` | Scheduled next |
+
+---
+
+## BLE GATT Protocol v1
+
+All clients (Web Bluetooth, Android Kotlin, iOS Swift) share one authoritative GATT contract (`0000FE60-6E61-7669-6361-6E6500000000`, negotiated MTU `247`):
+
+| Characteristic | UUID | Properties | Payload / Safety Invariant |
+| :--- | :--- | :--- | :--- |
+| **`SENSOR_TELEMETRY`** | `0000FE61-...` | `READ \| NOTIFY` | Compact JSON (`v:1`, `type:"SENSOR_TELEMETRY"` or `"ENVIRONMENT_STATE"`, `seq`, `ts`). Invalid/timeout channels transmit `cm: null` (never `0`). **Never triggers SOS.** |
+| **`DEVICE_CONTROL`** | `0000FE62-...` | `WRITE \| WRITE_NR` | Future validated device control channel. |
+| **`DEVICE_STATUS`** | `0000FE63-...` | `READ \| NOTIFY` | Device health summary (`DEVICE_STATUS`, healthy/degraded sensor counts). |
+| **`SOS_EVENT`** | `0000FE64-...` | `READ \| NOTIFY` | Dedicated emergency channel (`type:"SOS_EVENT"`, `eventId`, `seq`). **Only a validated `SOS_EVENT` with monotonic sequence tracking can enter the SOS workflow.** |
+| **`BUTTON_EVENT`** | `0000FE65-...` | `READ \| NOTIFY` | Physical SOS/Assistant button state changes. |
+
+---
+
+## Hardware & Arduino IDE Quickstart
+
+> [!WARNING]
+> **Mandatory Electrical Safety Checks Before Connecting Hardware:**
+> - **5V Echo Protection:** ESP32 GPIOs are **3.3V only (not 5V tolerant)**. Every 5V HC-SR04 `ECHO` pin (`GPIO 14, 27, 33, 19`) requires a $1\,\text{k}\Omega / 2\,\text{k}\Omega$ voltage divider or level shifter.
+> - **External Servo 5V Rail:** Power the servo motor (`GPIO 18`) from an external regulated 5V source with a **common GND** to the ESP32. Never power from the ESP32 3.3V regulator.
+> - **Actuator & Power Safety:** Drive motors/buzzers via transistor/MOSFET stages with flyback diodes (1N4148), and use an ultra-low-dropout regulator (AP2112K-3.3 / ME6211; avoid AMS1117 on single-cell Li-Ion).
+
+### Provisional GPIO Mapping (`ESP32 Dev Module`)
+
+| Channel / Component | TRIG / Signal | ECHO | Verification Status |
+| :--- | :--- | :--- | :--- |
+| **Left Ultrasonic** | `GPIO 13` | `GPIO 14` | Provisional (Check JTAG) |
+| **Front Ultrasonic** | `GPIO 26` | `GPIO 27` | Provisional |
+| **Right Ultrasonic** | `GPIO 32` | `GPIO 33` | Provisional |
+| **Downward Ultrasonic** | `GPIO 23` | `GPIO 19` | Provisional (Check SPI) |
+| **Servo Motor** | `GPIO 18` | — | Provisional (50 Hz, 500–2400 µs) |
+| **Status LED** | `GPIO 2` | — | Onboard ESP32 Dev Module LED |
+
+### Flashing via Arduino IDE
+1. Open [`firmware/arduino/NAVICANE_ESP32_FIRMWARE/NAVICANE_ESP32_FIRMWARE.ino`](firmware/arduino/NAVICANE_ESP32_FIRMWARE/NAVICANE_ESP32_FIRMWARE.ino) in Arduino IDE.
+2. Select **Board:** `ESP32 Dev Module`, **Flash Size:** `4MB (32Mb)`, **Serial Monitor:** `115200 baud`.
+3. By default, `#define NAVICANE_USE_PHYSICAL_SENSORS 0` runs safe mock-sensor telemetry so you can test BLE & Serial output immediately. Set to `1` **only** after Echo protection and wiring are verified.
 
 ---
 
 ## Repository Structure
 
 ```text
-Navicane/
-├── .github/workflows/       # GitHub Pages CI/CD workflow
-├── docs/
-│   ├── architecture/        # Frontend, routing, state & SOS lifecycle docs
-│   ├── deployment/          # Relay audit & deployment guides
-│   ├── development/         # Environment, testing checklist & roadmap
-│   ├── hardware/            # ESP32 Wi-Fi & BLE protocol notes
-│   ├── integration/         # Hardware integration overview
-│   ├── security/            # Security posture & relay hardening
-│   └── THIRD_PARTY_NOTICES.md
-├── public/
-│   ├── brand/               # Navicane logo, hero artwork & SVG mark
-│   ├── icons/               # PWA & favicon PNG assets
-│   ├── manifest.webmanifest # PWA metadata
-│   └── sw.js                # Service worker (navicane-v1)
-├── relay/
-│   ├── .env.example         # Safe environment variable template
-│   ├── package.json         # Relay manifest (navicane-relay)
-│   ├── README.md            # Relay quickstart
-│   └── server.mjs           # Reference HTTP, WebSocket & auth relay
-├── scripts/                 # Standalone bundler & screenshot automation
+navicane/
+├── .github/workflows/
+│   ├── auto-merge.yml              # Scoped native auto-merge bot for eligible PRs
+│   └── deploy.yml                  # GitHub Pages production deployment
+├── docs/                           # Phase 1–5 frozen engineering contracts & test specs
+├── firmware/
+│   ├── arduino/NAVICANE_ESP32_FIRMWARE/
+│   │   └── NAVICANE_ESP32_FIRMWARE.ino  # Single-file Arduino IDE export (Phases 2A–4)
+│   ├── include/navicane/
+│   │   ├── acquisition/            # 4-ch SequentialAcquisitionScheduler
+│   │   ├── actuators/              # Buzzer, Vibration, LED, Servo controllers
+│   │   ├── alerts/                 # AlertManager & Multimodal FeedbackCoordinator
+│   │   ├── ble/                    # TelemetryEncoder & NavicaneBleService (FE60–FE65)
+│   │   ├── config/                 # Provisional HardwareProfile
+│   │   ├── diagnostics/            # Rate-limited SerialDiagnostics
+│   │   ├── environment/            # EnvironmentSnapshot & forward states
+│   │   ├── filtering/              # MedianFilter<N>
+│   │   ├── hal/                    # IGpio, IPwm, ISensor, IButton, actuator HALs
+│   │   ├── input/                  # DebouncedButton (SOS & Assistant)
+│   │   ├── intelligence/           # ObstacleDetector, WallTracker, GroundMonitor, DecisionEngine
+│   │   └── sensors/                # UltrasonicSensor, MockSensor, SensorValidator, SensorManager
+│   ├── src/main.cpp                # PlatformIO ESP32 entry point
+│   ├── test/                       # Host C++14 unit tests (test_phase2a..4.cpp)
+│   └── platformio.ini              # PlatformIO esp32dev & native test config
+├── mobile/
+│   ├── android/                    # Native Kotlin + Jetpack Compose + BluetoothGatt app
+│   └── ios/                        # Native Swift + SwiftUI + CoreBluetooth + XCTest package
+├── public/brand/                   # NAVICANE pixel banner, logo & hero artwork
+├── relay/                          # Dependency-free Node.js HTTP/WebSocket relay & auth
 ├── src/
-│   ├── app/                 # App.jsx & hash router
-│   ├── components/ui/       # Shared UI primitives
-│   ├── devices/             # Web BLE, WebSocket & deviceManager bus
-│   ├── features/            # sos, auth, caregiver, contacts, history, settings
-│   ├── services/            # authService.js & alertService.js
-│   ├── store/               # React Context + localStorage persistence
-│   ├── styles/              # Global CSS & mobile-frame styles
-│   └── main.jsx             # Entry point & SW registration
-├── tests/integration/       # Automated relay verification
-├── .env.example             # Environment variable template
-├── index.html               # App HTML shell
-├── LICENSE                  # MIT License
-├── package.json             # Frontend manifest & scripts
-├── render.yaml              # Render Blueprint for relay deployment
-└── vite.config.js           # Vite configuration
+│   ├── app/                        # Hash router & root App shell
+│   ├── devices/ble/                # Web Bluetooth, telemetryProtocol.js & mock simulators
+│   └── features/                   # sos (Home), sensors, environment, alerts, auth, caregiver, settings
+└── tests/                          # JS protocol unit tests & relay integration tests
 ```
 
 ---
 
-## Local Installation & Commands
+## Quickstart & Verification Commands
 
-### Prerequisites
-- **Node.js:** `>= 18` (verified on `v24.13.0`)
-- **npm:** `>= 9` (verified on `11.6.2`)
-- **Git:** `>= 2.30`
-
-### Setup
+### 1. Web PWA & Relay Server
 ```bash
-git clone https://github.com/OmkarBiradarpatil/navicane.git
-cd navicane
 npm ci
+npm run dev                  # Starts Vite PWA at http://localhost:5173
+node relay/server.mjs        # Starts HTTP/WS relay at http://localhost:8787
+npm run build                # Builds production dist/ bundle
+npm run test:relay           # Runs relay auth & WebSocket verification
+node tests/unit/test-ble-telemetry.mjs  # Runs BLE telemetry protocol unit tests
 ```
+- **Live Routes:** `#/home` • `#/sensors` • `#/environment` • `#/alerts` • `#/settings` • `?demo=1#/home`
 
-### Commands
-
-| Command | Description |
-|---|---|
-| `npm run dev` | Start Vite development server at `http://localhost:5173` |
-| `npm run build` | Build production bundle into `dist/` |
-| `npm run preview` | Preview production build locally on port `4173` |
-| `npm run test:relay` | Run automated relay health, auth (`401`), and WebSocket trigger tests |
-| `node relay/server.mjs` | Start the local HTTP, WebSocket & auth relay on port `8787` |
-
-**Safe Demo Mode URL:** `http://localhost:5173/?demo=1#/home`
-
----
-
-## Environment Configuration
-
-Never commit `.env` files, API keys, or bot tokens. Copy `.env.example` to `relay/.env` for local relay configuration:
-
+### 2. ESP32 Firmware & Host C++ Unit Tests
 ```bash
-cp .env.example relay/.env
+# Build ESP32 Dev Module firmware via PlatformIO
+python -m platformio run -d firmware -e esp32dev
+
+# Compile & run all C++14 host unit tests (Phases 2A–4)
+g++ -std=c++14 -DUNIT_TEST -Wall -Wextra -I firmware/include firmware/test/test_phase2a.cpp -o t2a && ./t2a
+g++ -std=c++14 -DUNIT_TEST -Wall -Wextra -I firmware/include firmware/test/test_phase2b.cpp -o t2b && ./t2b
+g++ -std=c++14 -DUNIT_TEST -Wall -Wextra -I firmware/include firmware/test/test_phase2c.cpp -o t2c && ./t2c
+g++ -std=c++14 -DUNIT_TEST -Wall -Wextra -I firmware/include firmware/test/test_phase3.cpp -o t3 && ./t3
+g++ -std=c++14 -DUNIT_TEST -Wall -Wextra -I firmware/include firmware/test/test_phase4.cpp -o t4 && ./t4
 ```
 
-| Variable | Default | Description |
-|---|---|---|
-| `PORT` | `8787` | Relay HTTP/WebSocket listening port |
-| `TOKEN` | `changeme` | Shared secret for prototype `/trigger`, `/alert`, `/subscribe` |
-| `RESEND_API_KEY` | `""` | Optional Resend API key for emergency email delivery |
-| `MAIL_FROM` | `Navicane <onboarding@resend.dev>` | Verified sender address in Resend |
-| `VITE_RELAY_URL` | `http://localhost:8787` | Frontend auth/relay base URL |
-| `VITE_SUPABASE_URL` | `""` | Optional Supabase project URL for GoTrue / Google OAuth |
-| `VITE_SUPABASE_ANON_KEY` | `""` | Optional Supabase anon key |
+### 3. Native Mobile Apps (Android & iOS)
+```bash
+# Android (Kotlin unit tests + Debug APK build)
+gradle -p mobile/android testDebugUnitTest assembleDebug --no-daemon
+
+# iOS (Run on macOS with Xcode 15+)
+cd mobile/ios && swift test
+```
 
 ---
 
-## Security & Privacy Principles
+## Governance & Engineering Documentation
 
-- **Backend as Source of Truth:** Users, device ownership, caregiver authorization, SOS state, and audit logs must be enforced server-side.
-- **No Secrets in Client Bundles or Firmware:** Telegram bot tokens, database credentials, and Resend keys remain strictly server-side.
-- **Location Integrity:** Stale or unavailable GPS coordinates must never be presented as live. Stopping location sharing is atomic, authorized, and idempotent.
-- See [docs/security/SECURITY.md](docs/security/SECURITY.md) for current relay hardening notes.
+<details>
+<summary><strong>Click to expand complete Phase 1–5 Engineering Contract & Architecture Index</strong></summary>
+
+| Document | Purpose |
+| :--- | :--- |
+| [Phase Status Dashboard](docs/PHASE_STATUS.md) | Live gate status across Phases 1–10 |
+| [Hardware Inventory & Pin Contract](docs/HARDWARE_INVENTORY.md) | ESP32 electrical constraints, ULDO rules & GPIO assignments |
+| [Sensor Integration Contract](docs/SENSOR_INTEGRATION_CONTRACT.md) | User-centric coordinate frame, beam cones & validation filter |
+| [Product Requirements (PRTM)](docs/PRODUCT_REQUIREMENTS.md) | Traceability matrix & safety boundaries |
+| [Obstacle Detection Specification](docs/OBSTACLE_DETECTION_SPECIFICATION.md) | Hysteresis bands, persistence & degraded coverage rules |
+| [Wall Awareness & Transition Logic](docs/WALL_AWARENESS_LOGIC.md) | 5-state lateral wall tracking & wall-end state machine |
+| [Alert & Vibration Protocol](docs/ALERT_AND_VIBRATION_PROTOCOL.md) | 6-level priority matrix & tactile/acoustic patterns |
+| [BLE Protocol Specification](docs/BLE_PROTOCOL.md) | Standardized UUIDs (`FE60`–`FE65`), JSON schemas & deduplication |
+| [Backend API Contract](docs/API_CONTRACT.md) | Protected `/api/v1/*` endpoints & atomic stop contract |
+| [SOS State Machine](docs/SOS_STATE_MACHINE.md) | Persisted SOS lifecycle & 10-minute cadence rules |
+| [Android/iOS Capability Matrix](docs/ANDROID_IOS_CAPABILITY_MATRIX.md) | Native BLE, background & OS handoff boundaries |
+| [iOS BLE Integration Guide](docs/IOS_BLE_INTEGRATION.md) | CoreBluetooth background limits & macOS/Xcode build steps |
+| [Unified Web + Mobile Architecture](docs/UNIFIED_WEB_MOBILE_ARCHITECTURE.md) | Cross-platform ecosystem & Phase 6 readiness |
+| [Security & Privacy Specification](docs/SECURITY_AND_PRIVACY.md) | Threat model, token isolation & 30-day retention rules |
+| [Test Strategy](docs/TEST_STRATEGY.md) | Verification pyramid & pass/fail gates |
+| [Real-World Scenario Tests](docs/REAL_WORLD_SCENARIO_TESTS.md) | 25 acceptance scenarios (`ENV-01`..`15`, `CON-01`..`10`) |
+
+</details>
 
 ---
 
-## Deployment
+## License & Attribution
 
-- **Frontend (GitHub Pages):** [.github/workflows/deploy.yml](.github/workflows/deploy.yml) builds `dist/` on push to `main`.
-- **Relay (Render):** [render.yaml](render.yaml) deploys `relay/` with an auto-generated `TOKEN` behind TLS (`https://` / `wss://`).
-
----
-
-## License & Third-Party Attribution
-
-NAVICANE is distributed under the [MIT License](LICENSE).  
-Third-party notices and upstream attribution are documented in [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
+NAVICANE is released under the [MIT License](LICENSE). Third-party notices and upstream attributions are documented in [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
