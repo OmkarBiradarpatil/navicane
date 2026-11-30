@@ -15,6 +15,7 @@ vite.config.js.timestamp-*
 relay/.env
 relay/.auth-users.json
 backend/.navicane.db*
+backend/*.db*
 backend/.env
 backend/.venv/
 **/__pycache__/
