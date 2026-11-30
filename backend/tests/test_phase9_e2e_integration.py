@@ -187,6 +187,22 @@ def test_complete_connected_emergency_workflow(e2e_env, monkeypatch):
         assert can_dispatch_scheduled_update(db, session_id) is True
 
     # 9. Caregiver Stops Location Sharing (POST /api/v1/sos/{session_id}/stop)
+    # First: Unauthorized user attempt must be rejected with 403 Forbidden
+    reg_unauth = client.post(
+        "/api/v1/auth/register",
+        json={"email": "attacker@example.com", "password": "Password123!", "full_name": "Attacker", "role": "caregiver"},
+    )
+    assert reg_unauth.status_code == 201
+    unauth_token = reg_unauth.json()["token"]
+    unauth_headers = {"Authorization": f"Bearer {unauth_token}"}
+    res_unauth_stop = client.post(
+        f"/api/v1/sos/{session_id}/stop",
+        headers=unauth_headers,
+        json={"reason": "Malicious stop attempt"},
+    )
+    assert res_unauth_stop.status_code == 403
+
+    # Authorized caregiver stop
     res_stop = client.post(
         f"/api/v1/sos/{session_id}/stop",
         headers=cg_headers,
@@ -196,6 +212,8 @@ def test_complete_connected_emergency_workflow(e2e_env, monkeypatch):
     stop_data = res_stop.json()
     assert stop_data["already_stopped"] is False
     assert stop_data["session"]["sharing_status"] == "STOPPED"
+    # CRITICAL INVARIANT: Stopping location sharing must NOT resolve the emergency
+    assert stop_data["session"]["emergency_status"] == "ACTIVE"
 
     # 10. Verify Atomic Stop Invariants:
     # a. Repeated stop is idempotent
@@ -206,6 +224,8 @@ def test_complete_connected_emergency_workflow(e2e_env, monkeypatch):
     )
     assert res_stop_again.status_code == 200
     assert res_stop_again.json()["already_stopped"] is True
+    assert res_stop_again.json()["session"]["sharing_status"] == "STOPPED"
+    assert res_stop_again.json()["session"]["emergency_status"] == "ACTIVE"
 
     # b. Submitting locations to stopped session returns 409 Conflict
     res_loc_after_stop = client.post(
