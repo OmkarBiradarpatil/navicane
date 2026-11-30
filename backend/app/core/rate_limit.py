@@ -3,6 +3,8 @@ import logging
 from threading import Lock
 import time
 
+from app.core.config import get_settings
+
 logger = logging.getLogger("navicane.ratelimit")
 
 
@@ -59,15 +61,24 @@ class RedisBackedRateLimiter:
                 count = self._redis.incr(rkey)
                 if count == 1:
                     self._redis.expire(rkey, self.window_seconds)
+                self._degraded = False
                 return int(count) <= self.max_requests
             except Exception:
+                self._degraded = True
                 if not self._warned:
                     logger.warning("Redis unavailable for rate limiting; using in-process fallback")
                     self._warned = True
+        else:
+            self._degraded = True
         return self._fallback.allow(key)
+
+    def status(self) -> dict[str, str]:
+        if self._redis is not None and not getattr(self, "_degraded", False):
+            return {"mode": "redis"}
+        return {"mode": "degraded_in_memory"}
 
     def reset(self) -> None:
         self._fallback.reset()
 
 
-auth_rate_limiter = RedisBackedRateLimiter(max_requests=30, window_seconds=60)
+auth_rate_limiter = RedisBackedRateLimiter(redis_url=get_settings().redis_url, max_requests=30, window_seconds=60)

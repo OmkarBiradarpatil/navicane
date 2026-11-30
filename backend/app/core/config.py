@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,6 +11,7 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
 
     database_url: str = "postgresql+psycopg://navicane:navicane@localhost:5432/navicane"
+    allow_sqlite_for_tests: bool = False
     redis_url: str = "redis://localhost:6379/0"
 
     auth_secret_key: str = "dev-only-change-in-production"
@@ -17,6 +19,18 @@ class Settings(BaseSettings):
 
     sos_update_interval_minutes: int = 10
     location_freshness_seconds: int = 120
+
+    @model_validator(mode="after")
+    def validate_security_and_db(self) -> "Settings":
+        if not self.database_url.startswith(("postgresql://", "postgresql+psycopg://")):
+            if not self.allow_sqlite_for_tests:
+                raise ValueError(
+                    "PostgreSQL DATABASE_URL is required (set ALLOW_SQLITE_FOR_TESTS=true only for isolated tests)."
+                )
+        if self.app_env == "production":
+            if self.auth_secret_key == "dev-only-change-in-production" or len(self.auth_secret_key) < 32:
+                raise ValueError("Production requires a strong AUTH_SECRET_KEY (>= 32 chars).")
+        return self
 
 
 @lru_cache

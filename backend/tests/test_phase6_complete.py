@@ -48,6 +48,7 @@ def phase6_env():
 def test_alembic_upgrade_all_revisions(tmp_path: Path, monkeypatch):
     db_file = tmp_path / "phase6_all.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file.as_posix()}")
+    monkeypatch.setenv("ALLOW_SQLITE_FOR_TESTS", "true")
     get_settings.cache_clear()
     try:
         cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))

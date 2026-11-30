@@ -62,7 +62,12 @@ def _issue_refresh_token(db: Session, user_id: str) -> str:
 @router.get("/health", tags=["health"])
 def health_check(db: Session = Depends(get_db)):
     check_db_health(db)
-    return {"ok": True, "api_version": "v1", "database": "ok"}
+    return {
+        "ok": True,
+        "api_version": "v1",
+        "database": "ok",
+        "rate_limiter": auth_rate_limiter.status(),
+    }
 
 
 @router.post("/auth/register", response_model=AuthOut, status_code=status.HTTP_201_CREATED, tags=["auth"])
@@ -159,8 +164,16 @@ def refresh_session(payload: RefreshIn, request: Request, db: Session = Depends(
     if not user or user.account_status != "active":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not active.")
 
-    # Rotate refresh token
-    rt.revoked_at = datetime.now(timezone.utc)
+    # Atomic rotation: only one concurrent request may consume a given refresh token
+    now = datetime.now(timezone.utc)
+    consumed = (
+        db.query(RefreshToken)
+        .filter(RefreshToken.id == rt.id, RefreshToken.revoked_at.is_(None))
+        .update({"revoked_at": now}, synchronize_session=False)
+    )
+    if consumed != 1:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token already used or revoked.")
     new_refresh = _issue_refresh_token(db, user.id)
     record_audit_event(db, actor_user_id=user.id, entity_type="auth", entity_id=rt.id, action="AUTH_TOKEN_REFRESHED")
     db.commit()
