@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Users, MapPin, Radio, Wifi, WifiOff, CheckCircle2, AlertTriangle, ChevronRight, Activity } from 'lucide-react'
+import { Users, MapPin, Radio, Wifi, WifiOff, CheckCircle2, AlertTriangle, ChevronRight, Activity, Bell } from 'lucide-react'
 import { useRouter } from '../../app/router.jsx'
 import { useStore, readiness } from '../../store/store.jsx'
 import { AppHeader, TabBar } from '../../components/ui/ui.jsx'
@@ -161,6 +161,36 @@ export default function Home() {
           </div>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 700, color: 'var(--lime)', whiteSpace: 'nowrap' }}>
             View Env <ChevronRight size={16} />
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="card"
+          onClick={() => navigate('/alerts')}
+          style={{
+            marginTop: 10,
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            textAlign: 'left',
+            cursor: 'pointer',
+            color: 'var(--text)',
+            fontFamily: 'inherit',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span className="st-ico"><Bell size={18} /></span>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text)' }}>Alert Status</div>
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                NO ACTIVE ALERT • Buzzer/Vib/LED: IDLE
+              </div>
+            </div>
+          </div>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 700, color: 'var(--lime)', whiteSpace: 'nowrap' }}>
+            View Alerts <ChevronRight size={16} />
           </span>
         </button>
 

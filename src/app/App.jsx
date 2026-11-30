@@ -21,6 +21,7 @@ import HistoryScreen from '../features/history/History.jsx'
 import Settings from '../features/settings/Settings.jsx'
 import SensorMonitor from '../features/sensors/SensorMonitor.jsx'
 import EnvironmentAwareness from '../features/environment/EnvironmentAwareness.jsx'
+import AlertCenter from '../features/alerts/AlertCenter.jsx'
 
 export default function App() {
   const { path, params, navigate } = useRouter()
@@ -78,6 +79,7 @@ export default function App() {
     case '/settings': screen = <Settings />; break
     case '/sensors': screen = <SensorMonitor />; break
     case '/environment': screen = <EnvironmentAwareness />; break
+    case '/alerts': screen = <AlertCenter />; break
     default: screen = <Home />
   }
 

@@ -3,6 +3,8 @@
 
 #include "../environment/environment_state.h"
 #include "../intelligence/environment_decision_engine.h"
+#include "../alerts/alert_types.h"
+#include "../alerts/feedback_coordinator.h"
 #include <stdio.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -137,6 +139,34 @@ public:
             wallStateName(dec.rightWall.state),
             static_cast<unsigned>(dec.ground.state),
             static_cast<unsigned>(dec.latestEvent.type));
+        if (written < 0 || static_cast<size_t>(written) >= maxLen) return false;
+        if (outLen) *outLen = static_cast<size_t>(written);
+        return true;
+    }
+
+    static bool encodeAlertState(
+        const AlertRecord& alert,
+        const FeedbackStatus& fb,
+        char* outBuf,
+        size_t maxLen,
+        size_t* outLen = nullptr) {
+        if (!outBuf || maxLen < 64) return false;
+        int written = snprintf(
+            outBuf, maxLen,
+            "{\"v\":%u,\"type\":\"ALERT_STATE\",\"seq\":%lu,\"ts\":%lu,"
+            "\"id\":%lu,\"cat\":%u,\"prio\":%u,\"src\":%u,\"life\":%u,"
+            "\"bz\":%u,\"vib\":%u,\"led\":%u}",
+            kBleProtocolVersion,
+            static_cast<unsigned long>(alert.sequence),
+            static_cast<unsigned long>(alert.updatedAtMs),
+            static_cast<unsigned long>(alert.alertId),
+            static_cast<unsigned>(alert.category),
+            static_cast<unsigned>(alert.priority),
+            static_cast<unsigned>(alert.source),
+            static_cast<unsigned>(alert.lifecycle),
+            fb.buzzerAvailable ? (fb.buzzerActive ? 2 : 1) : 0,
+            fb.vibrationAvailable ? (fb.vibrationActive ? 2 : 1) : 0,
+            fb.ledAvailable ? static_cast<unsigned>(fb.ledState) : 0);
         if (written < 0 || static_cast<size_t>(written) >= maxLen) return false;
         if (outLen) *outLen = static_cast<size_t>(written);
         return true;
