@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Navicane connects to your ESP32 assistive cane via Bluetooth Low Energy for sensor monitoring and physical SOS reception.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Navicane uses your phone location when an emergency SOS is triggered to share coordinates with your authorized caregivers.</string>
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>bluetooth-central</string>
+    </array>
+</dict>
+</plist>

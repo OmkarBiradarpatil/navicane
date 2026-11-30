@@ -18,6 +18,11 @@
 | **Phase 2B — Physical Hardware** | Physical 4-sensor & servo bench verification | **PENDING HARDWARE** | ⏳ Blocked on Echo 5V protection, ULDO regulator, and physical wiring confirmation. |
 | **Phase 2C — BLE Telemetry** | Versioned ESP32 `SENSOR_TELEMETRY` separated from `SOS_EVENT` | **IMPLEMENTED / BUILD VERIFIED** | ✅ `TelemetryEncoder` + `NavicaneBleService` (`BLE @ 4.0.0`), 3/3 C++ tests, `esp32dev` build succeeded. |
 | **Phase 2C — Frontend Dashboard** | Web Bluetooth `SENSOR_TELEMETRY` + Live Sensor Monitoring page (`#/sensors`) | **IMPLEMENTED / TESTED / BUILD VERIFIED** | ✅ `telemetryProtocol.js`, `mockTelemetry.js`, `SensorMonitor.jsx`, 5/5 JS tests, `vite build` succeeded. |
+| **Phase 3 — Environmental Intelligence** | Obstacle detection, wall tracking/ending, ground monitor & `#/environment` | **IMPLEMENTED / TESTED / BUILD VERIFIED** | ✅ 3/3 C++ unit tests, `esp32dev` build, `vite build` succeeded. Physical calibration **PENDING HARDWARE**. |
+| **Phase 4 — Alert Priority & Actuators** | Alert manager, buzzer/vib/LED, physical buttons & `#/alerts` | **IMPLEMENTED / TESTED / BUILD VERIFIED** | ✅ 3/3 C++ unit tests, `esp32dev` build, `vite build` succeeded. Physical wiring **PENDING HARDWARE**. |
+| **Phase 5 — Native Android App** | Kotlin + Jetpack Compose (`mobile/android/`) | **IMPLEMENTED / TESTED / BUILD VERIFIED** | ✅ `gradle testDebugUnitTest assembleDebug` succeeded (exit code 0). Physical BLE device test **PENDING HARDWARE**. |
+| **Phase 5 — Native iOS App** | Swift + CoreBluetooth + SwiftUI (`mobile/ios/`) | **IMPLEMENTED / BUILD PENDING MACOS** | ✅ `NavicaneCore` + `NavicaneApp` implemented. Xcode compilation requires macOS/Xcode. |
+| **Phase 5 — Unified Ecosystem** | Web Settings → Companion App (`Coming Soon`) & unified docs | **IMPLEMENTED / BUILD VERIFIED** | ✅ `Settings.jsx` updated + `docs/UNIFIED_WEB_MOBILE_ARCHITECTURE.md`. |
 | **Phase 3** | Obstacle Detection, Wall Awareness & Decision Engine | **Pending Phase 2** | Blocked on Phase 2 sensor HAL. |
 | **Phase 4** | Local Alert, Button & Feedback Integration | **Pending Phase 3** | Blocked on Phase 3 decision states. |
 | **Phase 5** | BLE Integration & Companion Mobile Apps | **Pending Phase 4** | Web BLE prototype exists; native mobile pending firmware BLE. |
