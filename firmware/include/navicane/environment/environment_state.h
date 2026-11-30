@@ -47,8 +47,10 @@ struct EnvironmentSnapshot {
     FilteredObservation front;
     FilteredObservation left;
     FilteredObservation right;
+    FilteredObservation downward;
     bool hasLeftSensor;
     bool hasRightSensor;
+    bool hasDownwardSensor;
 };
 
 } // namespace navicane

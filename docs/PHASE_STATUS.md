@@ -1,19 +1,23 @@
 # NAVICANE Phase Status & Gate Progress
 
 **Specification Version:** 1.1  
-**Last Updated:** Phase 2A Firmware HAL & Simulation Complete  
-**Overall Status:** Phase 2A Implemented (Verification Pending Hardware); Phase 2B Blocked on Physical Hardware Confirmation
+**Last Updated:** Phase 2B Implementation Review  
+**Overall Status:** Phase 2B Core Acquisition & ESP32 Build Verified; Extended BLE Telemetry, Frontend Sensor Monitor & Physical Hardware Verification PENDING
 
 ---
 
 ## 1. Phase Progress Dashboard
 
-| Phase | Description | Status | Gate Exit Criteria Met |
+| Phase / Workstream | Description | Status | Gate Exit Criteria / Notes |
 | :--- | :--- | :--- | :--- |
 | **Phase 1** | Repository Audit, Hardware Discovery & Contract Freeze | **Verified Complete** | ✅ Contracts, pin map, BLE/API schemas, and state machines frozen in `docs/`. |
 | **Phase 1.1** | Hardware & Engineering Contract Validation | **Audited Complete** | ✅ Electrical safety, strapping pins, LDO brownout, and voltage compatibility audited. |
-| **Phase 2A** | Hardware-Independent Firmware HAL, Filtering & Unit Tests | **Implemented — verification pending** | ✅ PlatformIO project, HAL interfaces, `MockSensor`, `SensorValidator`, `MedianFilter<3>`, `SensorManager`, and 3/3 C++ unit tests passed. |
-| **Phase 2B** | Physical ESP32 Sensor Drivers & Bench Verification | **BLOCKED** | Blocked until hardware team confirms physical sensor models, board variant, ULDO regulator, and pinout wiring. |
+| **Phase 2A** | Hardware-Independent Firmware HAL, Filtering & Unit Tests | **Verified Complete (Host)** | ✅ 3/3 C++ unit tests passed. |
+| **Phase 2B — Native Unit Tests** | Host-side C++14 tests (`test_phase2a.cpp`, `test_phase2b.cpp`) | **VERIFIED** | ✅ 7/7 unit tests passed (`g++ -std=c++14 -Wall -Wextra`). |
+| **Phase 2B — ESP32 Target Build** | `pio run -d firmware -e esp32dev` | **VERIFIED** | ✅ Compiled and linked `firmware.bin` (RAM 7.3%, Flash 22.6%, exit code 0). |
+| **Phase 2B — Physical Hardware** | Physical 4-sensor & servo bench verification | **PENDING** | ⏳ Blocked on Echo 5V protection, ULDO regulator, and physical wiring confirmation. |
+| **Phase 2B — BLE Telemetry** | Versioned ESP32 `SENSOR_TELEMETRY` separated from `SOS_EVENT` | **PENDING** | ⏳ Not yet implemented. |
+| **Phase 2B — Frontend Dashboard** | Web Bluetooth `SENSOR_TELEMETRY` + Live Sensor Monitoring page | **PENDING** | ⏳ Not yet implemented. |
 | **Phase 3** | Obstacle Detection, Wall Awareness & Decision Engine | **Pending Phase 2** | Blocked on Phase 2 sensor HAL. |
 | **Phase 4** | Local Alert, Button & Feedback Integration | **Pending Phase 3** | Blocked on Phase 3 decision states. |
 | **Phase 5** | BLE Integration & Companion Mobile Apps | **Pending Phase 4** | Web BLE prototype exists; native mobile pending firmware BLE. |

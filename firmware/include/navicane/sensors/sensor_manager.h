@@ -24,7 +24,7 @@ public:
         : config_(cfg),
           lastSampleMs_(0),
           hasSampled_(false) {
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < kMaxSensorChannels; ++i) {
             sensors_[i] = nullptr;
             validators_[i] = SensorValidator(cfg.validation);
             observations_[i] = {static_cast<SensorChannel>(i), 0.0f, 0, false, false, true};
@@ -34,14 +34,14 @@ public:
     void attachSensor(ISensor* sensor) {
         if (!sensor) return;
         uint8_t idx = static_cast<uint8_t>(sensor->channel());
-        if (idx < 3) {
+        if (idx < kMaxSensorChannels) {
             sensors_[idx] = sensor;
         }
     }
 
     bool initAll() {
         bool frontOk = false;
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < kMaxSensorChannels; ++i) {
             if (sensors_[i] != nullptr) {
                 bool ok = sensors_[i]->init();
                 validators_[i].setInitialized(ok);
@@ -60,7 +60,7 @@ public:
     bool update(uint32_t nowMs) {
         if (hasSampled_ && (nowMs - lastSampleMs_) < config_.sampleIntervalMs) {
             // Update staleness flags even between sample intervals
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < kMaxSensorChannels; ++i) {
                 if (sensors_[i] != nullptr) {
                     observations_[i].stale = validators_[i].isStale(nowMs);
                 }
@@ -71,7 +71,7 @@ public:
         lastSampleMs_ = nowMs;
         hasSampled_ = true;
 
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < kMaxSensorChannels; ++i) {
             if (sensors_[i] == nullptr) continue;
 
             SensorReading raw = sensors_[i]->read(nowMs);
@@ -99,8 +99,10 @@ public:
         snap.front = observations_[static_cast<int>(SensorChannel::FRONT)];
         snap.left = observations_[static_cast<int>(SensorChannel::LEFT)];
         snap.right = observations_[static_cast<int>(SensorChannel::RIGHT)];
+        snap.downward = observations_[static_cast<int>(SensorChannel::DOWNWARD)];
         snap.hasLeftSensor = (sensors_[static_cast<int>(SensorChannel::LEFT)] != nullptr);
         snap.hasRightSensor = (sensors_[static_cast<int>(SensorChannel::RIGHT)] != nullptr);
+        snap.hasDownwardSensor = (sensors_[static_cast<int>(SensorChannel::DOWNWARD)] != nullptr);
         return snap;
     }
 
@@ -110,10 +112,10 @@ public:
 
 private:
     SensorManagerConfig config_;
-    ISensor* sensors_[3];
-    SensorValidator validators_[3];
-    MedianFilter<3> filters_[3];
-    FilteredObservation observations_[3];
+    ISensor* sensors_[kMaxSensorChannels];
+    SensorValidator validators_[kMaxSensorChannels];
+    MedianFilter<3> filters_[kMaxSensorChannels];
+    FilteredObservation observations_[kMaxSensorChannels];
     uint32_t lastSampleMs_;
     bool hasSampled_;
 };

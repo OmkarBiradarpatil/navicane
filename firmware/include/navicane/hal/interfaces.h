@@ -13,6 +13,36 @@ class ITimeProvider {
 public:
     virtual ~ITimeProvider() = default;
     virtual uint32_t millis() const = 0;
+    virtual uint32_t micros() const = 0;
+};
+
+/**
+ * @brief Abstract GPIO & bounded pulse measurement interface.
+ */
+class IGpio {
+public:
+    enum class Mode : uint8_t { INPUT_PIN = 0, OUTPUT_PIN = 1 };
+    virtual ~IGpio() = default;
+    virtual void setMode(uint8_t pin, Mode mode) = 0;
+    virtual void write(uint8_t pin, bool high) = 0;
+    virtual bool read(uint8_t pin) const = 0;
+    virtual void delayMicroseconds(uint32_t us) = 0;
+    /**
+     * @brief Bounded pulse measurement (e.g. pulseIn equivalent).
+     * @return Pulse duration in microseconds, or 0 on timeout/no-echo.
+     */
+    virtual uint32_t measurePulseHighUs(uint8_t pin, uint32_t timeoutUs) = 0;
+};
+
+/**
+ * @brief Abstract PWM output interface (e.g. ESP32 LEDC).
+ */
+class IPwm {
+public:
+    virtual ~IPwm() = default;
+    virtual bool attach(uint8_t pin, uint32_t freqHz, uint8_t resolutionBits) = 0;
+    virtual void writeDuty(uint32_t dutyTicks) = 0;
+    virtual uint32_t maxDutyTicks() const = 0;
 };
 
 /**

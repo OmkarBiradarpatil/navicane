@@ -6,10 +6,13 @@
 namespace navicane {
 
 enum class SensorChannel : uint8_t {
-    FRONT = 0,
-    LEFT  = 1,
-    RIGHT = 2
+    FRONT    = 0,
+    LEFT     = 1,
+    RIGHT    = 2,
+    DOWNWARD = 3
 };
+
+constexpr uint8_t kMaxSensorChannels = 4;
 
 enum class SensorQuality : uint8_t {
     VALID = 0,
