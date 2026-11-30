@@ -656,7 +656,7 @@ export default function VirtualDeviceLab() {
       </div>
 
       {/* 9. Existing Application Bottom Navigation */}
-      <TabBar active="home" />
+      <TabBar active="lab" />
     </>
   )
 }

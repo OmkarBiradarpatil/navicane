@@ -36,6 +36,11 @@ test('Virtual Device Lab: Shell Integration & No Duplicate Shells', () => {
   const navSrc = fs.readFileSync(navPath, 'utf8')
   assert.doesNotMatch(navSrc, /key:\s*'lab'/, 'DashboardNav must not contain unauthorized extra buttons')
 
+  // Verify TabBar in ui.jsx includes Virtual Lab
+  const uiSrc = fs.readFileSync(path.resolve('src/components/ui/ui.jsx'), 'utf8')
+  assert.match(uiSrc, /key:\s*'lab'/, 'TabBar must have Virtual Lab tab')
+  assert.match(uiSrc, /path:\s*'\/virtual-device-lab'/, 'TabBar Virtual Lab tab must route to /virtual-device-lab')
+
   // Verify App.jsx wires the route cleanly
   const appSrc = fs.readFileSync(appPath, 'utf8')
   assert.match(appSrc, /import VirtualDeviceLab/, 'App.jsx must import VirtualDeviceLab')

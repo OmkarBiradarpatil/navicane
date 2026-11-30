@@ -1,4 +1,4 @@
-import { ChevronLeft, ShieldCheck, Users, Radio, History, Settings as SettingsIcon } from 'lucide-react'
+import { ChevronLeft, ShieldCheck, Users, Radio, History, Settings as SettingsIcon, FlaskConical } from 'lucide-react'
 import { useRouter } from '../../app/router.jsx'
 
 export function AppHeader({ title, showBack = true, right = null }) {
@@ -33,6 +33,7 @@ export function TabBar({ active }) {
     { key: 'contacts', label: 'Contacts', icon: Users, path: '/contacts' },
     { key: 'trigger', label: 'Trigger', icon: Radio, path: '/trigger' },
     { key: 'history', label: 'History', icon: History, path: '/history' },
+    { key: 'lab', label: 'Virtual Lab', icon: FlaskConical, path: '/virtual-device-lab' },
     { key: 'settings', label: 'Settings', icon: SettingsIcon, path: '/settings' },
   ]
   return (
