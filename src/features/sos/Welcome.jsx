@@ -79,27 +79,27 @@ export default function Welcome() {
 
   return (
     <div className="welcome-shell">
-      {/* Upper Visual Hero: uses the exact supplied Navicane artwork, cropped cleanly above the embedded auth panel */}
-      <div className="hero-crop-frame" aria-label="Navicane Assistive Mobility Platform">
-        <header className="landing-topbar">
-          <img
-            src="./brand/navicane-logo.png"
-            alt="NAVICANE — Assistive Mobility Platform"
-            className="landing-logo-img"
-            loading="eager"
-            decoding="async"
-          />
-          <button
-            type="button"
-            className="support-pill"
-            onClick={() => setSupportOpen(true)}
-            aria-label="Open Navicane Support"
-          >
-            <Headphones size={15} strokeWidth={2.2} />
-            <span>Support</span>
-          </button>
-        </header>
+      <header className="landing-topbar">
+        <img
+          src="./brand/navicane-logo.png"
+          alt="NAVICANE — Assistive Mobility Platform"
+          className="landing-logo-img"
+          loading="eager"
+          decoding="async"
+        />
+        <button
+          type="button"
+          className="support-pill"
+          onClick={() => setSupportOpen(true)}
+          aria-label="Open Navicane Support"
+        >
+          <Headphones size={15} strokeWidth={2.2} />
+          <span>Support</span>
+        </button>
+      </header>
 
+      {/* Upper Visual Hero: uses the exact supplied Navicane artwork, cropped cleanly below the topbar and above the embedded auth panel */}
+      <div className="hero-crop-frame" aria-label="Navicane Assistive Mobility Platform">
         <img
           src="./brand/navicane-hero.png"
           alt="Navicane Smart Assistive Cane — See Beyond. Move Without Limits."
