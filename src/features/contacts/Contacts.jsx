@@ -1,7 +1,7 @@
 import { Plus, Trash2, Users } from 'lucide-react'
-import { useRouter } from '../router.jsx'
-import { useStore } from '../store.jsx'
-import { AppHeader, TabBar, initials } from '../components/ui.jsx'
+import { useRouter } from '../../app/router.jsx'
+import { useStore } from '../../store/store.jsx'
+import { AppHeader, TabBar, initials } from '../../components/ui/ui.jsx'
 
 export default function Contacts() {
   const { navigate } = useRouter()
@@ -18,7 +18,7 @@ export default function Contacts() {
           <div className="empty">
             <div className="empty-ico"><Users size={28} /></div>
             <div className="empty-title">No contacts yet</div>
-            <div>Add at least one person so OpenSOS can reach help.</div>
+            <div>Add at least one person so Navicane can reach help.</div>
           </div>
         ) : (
           <div className="list">

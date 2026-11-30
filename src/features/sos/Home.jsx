@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Users, MapPin, Radio, Wifi, WifiOff, CheckCircle2, AlertTriangle, ChevronRight } from 'lucide-react'
-import { useRouter } from '../router.jsx'
-import { useStore, readiness } from '../store.jsx'
-import { AppHeader, TabBar } from '../components/ui.jsx'
+import { useRouter } from '../../app/router.jsx'
+import { useStore, readiness } from '../../store/store.jsx'
+import { AppHeader, TabBar } from '../../components/ui/ui.jsx'
 
 const HOLD_MS = 1200
 

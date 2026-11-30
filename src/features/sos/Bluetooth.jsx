@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Radio, Check, ChevronRight, Bluetooth as BtIcon, AlertTriangle, Home } from 'lucide-react'
-import { useStore } from '../store.jsx'
-import { useRouter } from '../router.jsx'
-import { AppHeader, Banner, TabBar } from '../components/ui.jsx'
-import { bleSupported, connectBle } from '../devices/ble.js'
-import { unregisterConnection, fireTrigger } from '../devices/manager.js'
+import { useStore } from '../../store/store.jsx'
+import { useRouter } from '../../app/router.jsx'
+import { AppHeader, Banner, TabBar } from '../../components/ui/ui.jsx'
+import { bleSupported, connectBle } from '../../devices/ble/ble.js'
+import { unregisterConnection, fireTrigger } from '../../devices/deviceManager.js'
 
 export default function Bluetooth() {
   const { state, update } = useStore()
@@ -96,7 +96,7 @@ export default function Bluetooth() {
                 {scanning
                   ? 'Hold your button near the phone.'
                   : hasFilter
-                    ? 'Only your OpenSOS button will appear in the list.'
+                    ? 'Only your Navicane button will appear in the list.'
                     : 'Put your button in pairing mode, then scan.'}
               </div>
             </div>
@@ -125,7 +125,7 @@ export default function Bluetooth() {
               </p>
               <div className="field">
                 <label htmlFor="bt-name">Device name starts with</label>
-                <input id="bt-name" className="input" placeholder="e.g. OpenSOS"
+                <input id="bt-name" className="input" placeholder="e.g. Navicane"
                   value={bt.namePrefix} onChange={(e) => setBt({ namePrefix: e.target.value })} />
               </div>
               <div className="field">

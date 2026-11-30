@@ -1,5 +1,5 @@
 import { ChevronLeft, ShieldCheck, Users, Radio, History, Settings as SettingsIcon } from 'lucide-react'
-import { useRouter } from '../router.jsx'
+import { useRouter } from '../../app/router.jsx'
 
 export function AppHeader({ title, showBack = true, right = null }) {
   const { back } = useRouter()
@@ -21,7 +21,7 @@ export function Brand() {
   return (
     <span className="brand">
       <span className="dot"><ShieldCheck size={20} /></span>
-      OpenSOS
+      Navicane
     </span>
   )
 }

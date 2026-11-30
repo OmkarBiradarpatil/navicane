@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { MapPin, Check, X, CheckCircle2, AlertTriangle, RefreshCw, Home as HomeIcon } from 'lucide-react'
-import { useRouter } from '../router.jsx'
-import { useStore } from '../store.jsx'
-import { sendAlert, getMockLocation } from '../mock/service.js'
-import { initials } from '../components/ui.jsx'
+import { useRouter } from '../../app/router.jsx'
+import { useStore } from '../../store/store.jsx'
+import { sendAlert, getMockLocation } from '../../services/alertService.js'
+import { initials } from '../../components/ui/ui.jsx'
 
 export default function Alert() {
   const { navigate, params } = useRouter()

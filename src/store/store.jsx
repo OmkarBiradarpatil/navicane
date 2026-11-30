@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react'
 
-const KEY = 'opensos.state.v1'
+const KEY = 'navicane.state.v1'
+const LEGACY_KEY = 'opensos.state.v1'
 
 function uid() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID()
@@ -27,7 +28,7 @@ const DEFAULT_STATE = {
 
 function load() {
   try {
-    const raw = localStorage.getItem(KEY)
+    const raw = localStorage.getItem(KEY) || localStorage.getItem(LEGACY_KEY)
     if (!raw) return { ...DEFAULT_STATE }
     const parsed = JSON.parse(raw)
     return {
@@ -110,8 +111,8 @@ export function demoState() {
       { id: 'c3', name: 'Mom', phone: '+1 408 555 0177', email: 'mom@example.com', relation: 'Family' },
     ],
     trigger: 'bluetooth',
-    bluetooth: { deviceName: 'OpenSOS Button', paired: true },
-    webhook: { url: 'https://hooks.example.com/opensos/9f2a', verified: true },
+    bluetooth: { deviceName: 'Navicane Button', paired: true },
+    webhook: { url: 'https://hooks.example.com/navicane/9f2a', verified: true },
     settings: { theme: 'system', countdownSeconds: 10, shareLocation: true, sirenOnAlert: false },
     history: [
       { id: 'h1', at: now - 1000 * 60 * 60 * 6, type: 'alert', result: 'success', delivered: 3, total: 3, trigger: 'Held SOS button', location: '37.7749, -122.4194' },

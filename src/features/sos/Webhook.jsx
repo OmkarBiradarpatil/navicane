@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Check, ChevronRight, AlertTriangle, Home } from 'lucide-react'
-import { useStore } from '../store.jsx'
-import { useRouter } from '../router.jsx'
-import { AppHeader, Banner, TabBar } from '../components/ui.jsx'
-import { connectRelay, isRelayUrl, wsSupported } from '../devices/wifi.js'
-import { unregisterConnection } from '../devices/manager.js'
+import { useStore } from '../../store/store.jsx'
+import { useRouter } from '../../app/router.jsx'
+import { AppHeader, Banner, TabBar } from '../../components/ui/ui.jsx'
+import { connectRelay, isRelayUrl, wsSupported } from '../../devices/wifi/wifi.js'
+import { unregisterConnection } from '../../devices/deviceManager.js'
 
 export default function Webhook() {
   const { state, update } = useStore()

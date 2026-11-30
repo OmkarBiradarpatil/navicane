@@ -1,5 +1,5 @@
 import { ShieldCheck } from 'lucide-react'
-import { useRouter } from '../router.jsx'
+import { useRouter } from '../../app/router.jsx'
 
 export default function Welcome() {
   const { navigate } = useRouter()
@@ -8,9 +8,9 @@ export default function Welcome() {
       <div style={{ width: 88, height: 88, borderRadius: 24, background: 'var(--danger-soft)', color: 'var(--danger)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 24 }}>
         <ShieldCheck size={44} />
       </div>
-      <h2 className="title">OpenSOS</h2>
+      <h2 className="title">Navicane</h2>
       <p className="lead" style={{ maxWidth: 320 }}>
-        A calm, reliable way to alert the people you trust when you need help.
+        Emergency SOS, location-sharing, and connected-device emergency response.
       </p>
 
       <div className="stack" style={{ width: '100%', maxWidth: 340, textAlign: 'left', marginBottom: 28 }}>

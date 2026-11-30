@@ -1,14 +1,14 @@
 // Web Bluetooth transport for a local BLE SOS button (one-way: device -> app).
 // Requires a secure context (https/localhost), a user gesture, and a Chromium
 // browser (Chrome/Edge/Android). Not available in Safari/iOS or Firefox.
-import { fireTrigger, registerConnection, unregisterConnection } from './manager.js'
+import { fireTrigger, registerConnection, unregisterConnection } from '../deviceManager.js'
 
 export function bleSupported() {
   return typeof navigator !== 'undefined' && !!navigator.bluetooth
 }
 
 // filter options:
-//   namePrefix   – only show devices whose name starts with this (e.g. "OpenSOS")
+//   namePrefix   – only show devices whose name starts with this (e.g. "Navicane")
 //   service      – only show devices advertising this GATT service UUID
 //   characteristic – notify characteristic for live button-press events
 // If both namePrefix and service are blank, we fall back to acceptAllDevices

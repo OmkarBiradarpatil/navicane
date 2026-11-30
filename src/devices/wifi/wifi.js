@@ -1,6 +1,6 @@
 // Wi-Fi / cloud transport: subscribe to a relay over WebSocket and trigger on an
 // incoming SOS message (one-way: device -> relay -> app).
-import { fireTrigger, registerConnection, unregisterConnection } from './manager.js'
+import { fireTrigger, registerConnection, unregisterConnection } from '../deviceManager.js'
 
 export function wsSupported() {
   return typeof WebSocket !== 'undefined'

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { MapPin, Hand, Radio, Webhook as WebhookIcon, Check } from 'lucide-react'
-import { useRouter } from '../router.jsx'
-import { useStore } from '../store.jsx'
+import { useRouter } from '../../app/router.jsx'
+import { useStore } from '../../store/store.jsx'
 
 export default function Onboarding() {
   const { navigate } = useRouter()

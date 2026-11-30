@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Sun, Moon, Monitor, ChevronRight, RotateCcw } from 'lucide-react'
-import { useStore } from '../store.jsx'
-import { AppHeader, TabBar, Switch } from '../components/ui.jsx'
+import { useStore } from '../../store/store.jsx'
+import { AppHeader, TabBar, Switch } from '../../components/ui/ui.jsx'
 
 export default function Settings() {
   const { state, setSettings, reset } = useStore()
@@ -67,6 +67,7 @@ export default function Settings() {
 
         <div className="section-label" style={{ marginTop: 24 }}>About</div>
         <div className="card">
+          <div className="kv"><span className="k">Application</span><span className="v">Navicane</span></div>
           <div className="kv"><span className="k">Version</span><span className="v">1.0.0</span></div>
           <div className="kv"><span className="k">Mode</span><span className="v">Demo (mock)</span></div>
         </div>

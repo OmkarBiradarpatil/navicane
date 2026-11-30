@@ -1,6 +1,6 @@
 import { CheckCircle2, AlertTriangle, History as HistoryIcon, MapPin } from 'lucide-react'
-import { useStore } from '../store.jsx'
-import { AppHeader, TabBar } from '../components/ui.jsx'
+import { useStore } from '../../store/store.jsx'
+import { AppHeader, TabBar } from '../../components/ui/ui.jsx'
 
 function fmt(ts) {
   const d = new Date(ts)

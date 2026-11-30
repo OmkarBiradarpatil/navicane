@@ -1,7 +1,7 @@
 import { Hand, Radio, Webhook as WebhookIcon, Check, ChevronRight } from 'lucide-react'
-import { useRouter } from '../router.jsx'
-import { useStore } from '../store.jsx'
-import { AppHeader, TabBar } from '../components/ui.jsx'
+import { useRouter } from '../../app/router.jsx'
+import { useStore } from '../../store/store.jsx'
+import { AppHeader, TabBar } from '../../components/ui/ui.jsx'
 
 export default function Trigger() {
   const { navigate } = useRouter()
