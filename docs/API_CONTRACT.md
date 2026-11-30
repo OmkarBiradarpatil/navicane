@@ -15,9 +15,11 @@
 | `GET` | `/api/v1/me` | Bearer | **Verified** | Return authenticated user profile |
 | `POST` | `/api/v1/devices/pair` | Bearer | **Verified** | Register device identifier to owner |
 | `GET` | `/api/v1/devices` | Bearer | **Verified** | List owner's paired devices |
+| `GET` | `/api/v1/devices/{id}` | Bearer | **Verified** | Get device details (owner-only; `403` IDOR check) |
 | `POST` | `/api/v1/devices/{id}/events` | Bearer | **Blocked** (`501`) | Hardware event ingestion — gated by Dev A frozen BLE/device event contract |
 | `POST` | `/api/v1/caregivers/invitations` | Bearer | **Verified** | Invite caregiver by email |
 | `POST` | `/api/v1/caregivers/invitations/{id}/accept` | Bearer | **Verified** | Accept invitation (email-matched) |
+| `POST` | `/api/v1/caregivers/{id}/revoke` | Bearer | **Verified** | Revoke active caregiver relationship |
 | `GET` | `/api/v1/caregivers` | Bearer | **Verified** | List active linked caregivers |
 | `POST` | `/api/v1/sos` | Bearer | **Verified** | Create idempotent SOS session (`idempotencyKey`) & schedule 10-min job |
 | `GET` | `/api/v1/sos/active` | Bearer | **Verified** | List active sessions for owner or linked caregiver |

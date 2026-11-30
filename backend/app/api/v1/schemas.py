@@ -9,6 +9,7 @@ class UserOut(BaseModel):
     email: str
     role: Literal["user", "caregiver"]
     full_name: str
+    account_status: str = "active"
 
 
 class RegisterIn(BaseModel):
@@ -41,6 +42,7 @@ class DeviceOut(BaseModel):
     label: str
     pairing_status: str
     firmware_version: str | None = None
+    last_seen_at: datetime | None = None
     created_at: datetime
 
 

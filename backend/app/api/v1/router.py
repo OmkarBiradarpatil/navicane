@@ -1,11 +1,12 @@
 import secrets
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.audit.service import record_audit_event
 from app.auth.deps import get_current_user, is_authorized_for_user
 from app.core.config import get_settings
+from app.core.rate_limit import auth_rate_limiter
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.models import (
     AuditEvent,
@@ -45,7 +46,10 @@ def health_check(db: Session = Depends(get_db)):
 
 
 @router.post("/auth/register", response_model=AuthOut, status_code=status.HTTP_201_CREATED, tags=["auth"])
-def register(payload: RegisterIn, db: Session = Depends(get_db)):
+def register(payload: RegisterIn, request: Request, db: Session = Depends(get_db)):
+    client_ip = request.client.host if request.client else "unknown"
+    if not auth_rate_limiter.allow(f"register:{client_ip}"):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many registration attempts.")
     email = payload.email.strip().lower()
     if "@" not in email or "." not in email.split("@")[-1]:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Valid email is required.")
@@ -83,11 +87,25 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
 
 
 @router.post("/auth/login", response_model=AuthOut, tags=["auth"])
-def login(payload: LoginIn, db: Session = Depends(get_db)):
+def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
+    client_ip = request.client.host if request.client else "unknown"
+    if not auth_rate_limiter.allow(f"login:{client_ip}"):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many login attempts.")
     email = payload.email.strip().lower()
     user = db.query(User).filter(User.email == email).first()
     if not user or not verify_password(payload.password, user.password_hash):
+        record_audit_event(
+            db,
+            actor_user_id=user.id if user else None,
+            entity_type="auth",
+            entity_id=email or "unknown",
+            action="AUTH_LOGIN_FAILED",
+            metadata={"reason": "invalid_credentials"},
+        )
+        db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
+    if user.account_status != "active":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not active.")
 
     record_audit_event(db, actor_user_id=user.id, entity_type="user", entity_id=user.id, action="USER_LOGGED_IN")
     db.commit()
@@ -143,6 +161,25 @@ def list_devices(current_user: User = Depends(get_current_user), db: Session = D
     return [DeviceOut.model_validate(d) for d in devices]
 
 
+@router.get("/devices/{device_id}", response_model=DeviceOut, tags=["devices"])
+def get_device(device_id: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    device = db.get(Device, device_id)
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found.")
+    if device.owner_user_id != current_user.id:
+        record_audit_event(
+            db,
+            actor_user_id=current_user.id,
+            entity_type="device",
+            entity_id=device_id,
+            action="AUTHZ_DENIED",
+            metadata={"endpoint": "GET /api/v1/devices/{device_id}"},
+        )
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
+    return DeviceOut.model_validate(device)
+
+
 @router.post("/devices/{device_id}/events", status_code=status.HTTP_501_NOT_IMPLEMENTED, tags=["devices"])
 def ingest_device_event_stub(device_id: str, current_user: User = Depends(get_current_user)):
     raise HTTPException(
@@ -189,6 +226,7 @@ def accept_invitation(invitation_id: str, current_user: User = Depends(get_curre
     if inv.status != "pending" or exp < datetime.now(timezone.utc):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Invitation is no longer valid.")
 
+    now = datetime.now(timezone.utc)
     inv.status = "accepted"
     rel = (
         db.query(CaregiverRelationship)
@@ -197,8 +235,19 @@ def accept_invitation(invitation_id: str, current_user: User = Depends(get_curre
     )
     if rel:
         rel.status = "active"
+        rel.invited_at = inv.created_at
+        rel.accepted_at = now
+        rel.revoked_at = None
     else:
-        db.add(CaregiverRelationship(user_id=inv.user_id, caregiver_user_id=current_user.id, status="active"))
+        db.add(
+            CaregiverRelationship(
+                user_id=inv.user_id,
+                caregiver_user_id=current_user.id,
+                status="active",
+                invited_at=inv.created_at,
+                accepted_at=now,
+            )
+        )
 
     record_audit_event(
         db,
@@ -209,6 +258,37 @@ def accept_invitation(invitation_id: str, current_user: User = Depends(get_curre
     )
     db.commit()
     return {"ok": True}
+
+
+@router.post("/caregivers/{relationship_id}/revoke", tags=["caregivers"])
+def revoke_caregiver(relationship_id: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rel = db.get(CaregiverRelationship, relationship_id)
+    if not rel:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Caregiver relationship not found.")
+    if current_user.id not in (rel.user_id, rel.caregiver_user_id):
+        record_audit_event(
+            db,
+            actor_user_id=current_user.id,
+            entity_type="caregiver_relationship",
+            entity_id=relationship_id,
+            action="AUTHZ_DENIED",
+            metadata={"endpoint": "POST /api/v1/caregivers/{relationship_id}/revoke"},
+        )
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
+
+    if rel.status != "revoked":
+        rel.status = "revoked"
+        rel.revoked_at = datetime.now(timezone.utc)
+        record_audit_event(
+            db,
+            actor_user_id=current_user.id,
+            entity_type="caregiver_relationship",
+            entity_id=rel.id,
+            action="CAREGIVER_REVOKED",
+        )
+        db.commit()
+    return {"ok": True, "status": rel.status}
 
 
 @router.get("/caregivers", tags=["caregivers"])
@@ -274,6 +354,15 @@ def get_sos(session_id: str, current_user: User = Depends(get_current_user), db:
     if not session:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="SOS session not found.")
     if not is_authorized_for_user(db, target_user_id=session.user_id, actor_user_id=current_user.id):
+        record_audit_event(
+            db,
+            actor_user_id=current_user.id,
+            entity_type="sos_session",
+            entity_id=session_id,
+            action="AUTHZ_DENIED",
+            metadata={"endpoint": "GET /api/v1/sos/{session_id}"},
+        )
+        db.commit()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
     return SOSSessionOut.model_validate(session)
 
@@ -309,6 +398,15 @@ def list_locations(session_id: str, current_user: User = Depends(get_current_use
     if not session:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="SOS session not found.")
     if not is_authorized_for_user(db, target_user_id=session.user_id, actor_user_id=current_user.id):
+        record_audit_event(
+            db,
+            actor_user_id=current_user.id,
+            entity_type="sos_session",
+            entity_id=session_id,
+            action="AUTHZ_DENIED",
+            metadata={"endpoint": "GET /api/v1/sos/{session_id}"},
+        )
+        db.commit()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
     rows = (
         db.query(LocationRecord)
@@ -325,6 +423,15 @@ def stop_sos_sharing(session_id: str, current_user: User = Depends(get_current_u
     if not session:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="SOS session not found.")
     if not is_authorized_for_user(db, target_user_id=session.user_id, actor_user_id=current_user.id):
+        record_audit_event(
+            db,
+            actor_user_id=current_user.id,
+            entity_type="sos_session",
+            entity_id=session_id,
+            action="AUTHZ_DENIED",
+            metadata={"endpoint": "GET /api/v1/sos/{session_id}"},
+        )
+        db.commit()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
     already_stopped, updated = stop_location_sharing(db, session=session, actor_user_id=current_user.id)
     return SOSStopOut(already_stopped=already_stopped, session=SOSSessionOut.model_validate(updated))
