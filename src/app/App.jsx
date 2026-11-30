@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useRouter } from './router.jsx'
 import { useStore } from '../store/store.jsx'
 import { onDeviceTrigger } from '../devices/deviceManager.js'
-import { parseOAuthCallback } from '../services/authService.js'
+import { parseOAuthCallback, demoSignIn } from '../services/authService.js'
 
 import Welcome from '../features/sos/Welcome.jsx'
 import Register from '../features/auth/Register.jsx'
@@ -41,8 +41,11 @@ export default function App() {
     if (q.get('demo') === '1' && !window.__demoSeeded) {
       window.__demoSeeded = true
       seedDemo()
+      demoSignIn().then((session) => {
+        if (session) setAuth({ token: session.token, user: session.user })
+      }).catch(() => {})
     }
-  }, [seedDemo])
+  }, [seedDemo, setAuth])
 
   useEffect(() => {
     parseOAuthCallback().then((session) => {

@@ -34,6 +34,7 @@ from app.api.v1.schemas import (
     CaregiverInviteIn,
     CaregiverInviteOut,
     DeliveryOut,
+    DemoLoginIn,
     DeviceEventIn,
     DeviceEventOut,
     DeviceOut,
@@ -159,6 +160,137 @@ def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
         expires_minutes=settings.access_token_expire_minutes,
     )
     return AuthOut(token=token, refresh_token=refresh_raw, user=UserOut.model_validate(user))
+
+
+@router.post("/auth/demo-login", response_model=AuthOut, tags=["auth"])
+def demo_login(payload: DemoLoginIn, db: Session = Depends(get_db)):
+    settings = get_settings()
+    if settings.app_env == "production":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo login is disabled in production environments.",
+        )
+
+    # 1. Idempotently get or create Demo Cane User
+    demo_user_email = "demo.user@navicane.test"
+    demo_user = db.query(User).filter(User.email == demo_user_email).first()
+    if not demo_user:
+        demo_user = User(
+            email=demo_user_email,
+            password_hash=hash_password("NavicaneDemo2026!"),
+            role="user",
+            full_name="Demo Cane User",
+            account_status="active",
+        )
+        db.add(demo_user)
+        db.flush()
+        record_audit_event(
+            db,
+            actor_user_id=demo_user.id,
+            entity_type="user",
+            entity_id=demo_user.id,
+            action="USER_REGISTERED",
+            metadata={"role": "user", "demo": True},
+        )
+
+    # 2. Idempotently get or create Demo Caregiver
+    demo_cg_email = "demo.caregiver@navicane.test"
+    demo_cg = db.query(User).filter(User.email == demo_cg_email).first()
+    if not demo_cg:
+        demo_cg = User(
+            email=demo_cg_email,
+            password_hash=hash_password("NavicaneDemo2026!"),
+            role="caregiver",
+            full_name="Demo Caregiver",
+            account_status="active",
+        )
+        db.add(demo_cg)
+        db.flush()
+        record_audit_event(
+            db,
+            actor_user_id=demo_cg.id,
+            entity_type="user",
+            entity_id=demo_cg.id,
+            action="USER_REGISTERED",
+            metadata={"role": "caregiver", "demo": True},
+        )
+
+    # 3. Idempotently get or create Demo Device
+    demo_device_ident = "NAV-DEMO-001"
+    demo_device = db.query(Device).filter(Device.device_identifier == demo_device_ident).first()
+    if not demo_device:
+        demo_device = Device(
+            owner_user_id=demo_user.id,
+            device_identifier=demo_device_ident,
+            label="Navicane Smart Cane (Demo)",
+            pairing_status="paired",
+            last_seen_at=datetime.now(timezone.utc),
+        )
+        db.add(demo_device)
+        db.flush()
+        record_audit_event(
+            db,
+            actor_user_id=demo_user.id,
+            entity_type="device",
+            entity_id=demo_device.id,
+            action="DEVICE_PAIRED",
+            metadata={"demo": True},
+        )
+
+    # 4. Idempotently get or create Caregiver Relationship
+    rel = (
+        db.query(CaregiverRelationship)
+        .filter(
+            CaregiverRelationship.user_id == demo_user.id,
+            CaregiverRelationship.caregiver_user_id == demo_cg.id,
+        )
+        .first()
+    )
+    if not rel:
+        rel = CaregiverRelationship(
+            user_id=demo_user.id,
+            caregiver_user_id=demo_cg.id,
+            status="active",
+            accepted_at=datetime.now(timezone.utc),
+        )
+        db.add(rel)
+        db.flush()
+        record_audit_event(
+            db,
+            actor_user_id=demo_user.id,
+            entity_type="caregiver_relationship",
+            entity_id=rel.id,
+            action="CAREGIVER_LINK_ESTABLISHED",
+            metadata={"demo": True},
+        )
+    elif rel.status != "active":
+        rel.status = "active"
+        rel.revoked_at = None
+        db.flush()
+
+    target_user = demo_cg if payload.role == "caregiver" else demo_user
+
+    record_audit_event(
+        db,
+        actor_user_id=target_user.id,
+        entity_type="user",
+        entity_id=target_user.id,
+        action="USER_LOGGED_IN",
+        metadata={"demo_login": True, "role": target_user.role},
+    )
+    refresh_raw = _issue_refresh_token(db, target_user.id)
+    db.commit()
+    db.refresh(target_user)
+
+    token = create_access_token(
+        subject=target_user.id,
+        email=target_user.email,
+        role=target_user.role,
+        secret_key=settings.auth_secret_key,
+        expires_minutes=settings.access_token_expire_minutes,
+    )
+    return AuthOut(token=token, refresh_token=refresh_raw, user=UserOut.model_validate(target_user))
+
 
 
 @router.post("/auth/refresh", response_model=AuthOut, tags=["auth"])

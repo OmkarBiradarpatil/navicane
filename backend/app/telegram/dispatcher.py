@@ -118,10 +118,12 @@ def dispatch_pending_deliveries_for_session(
             results.append(delivery)
             continue
 
+        is_demo = (session.trigger_source == "virtual_device_lab") or (owner and "demo" in owner.email.lower())
+        demo_tag = " [DEMO TEST]" if is_demo else ""
         heading = (
-            "NAVICANE EMERGENCY ALERT"
+            f"NAVICANE EMERGENCY ALERT{demo_tag}"
             if delivery.message_type == "SOS_INITIAL"
-            else "NAVICANE LOCATION UPDATE"
+            else f"NAVICANE LOCATION UPDATE{demo_tag}"
         )
         text = format_sos_notification(
             heading=heading,

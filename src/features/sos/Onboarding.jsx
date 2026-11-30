@@ -49,7 +49,7 @@ export default function Onboarding() {
           <p className="lead">This person will be alerted when you trigger an SOS.</p>
           <div className="field">
             <label htmlFor="ob-name">Name</label>
-            <input id="ob-name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Priya Sharma" />
+            <input id="ob-name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Caregiver Name" />
           </div>
           <div className="field">
             <label htmlFor="ob-email">Email</label>

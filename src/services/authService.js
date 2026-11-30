@@ -96,6 +96,23 @@ export async function signIn({ email, password, role }) {
   }
 }
 
+export async function demoSignIn({ role = 'user' } = {}) {
+  const data = await jsonFetch(`${API_BASE}/api/v1/auth/demo-login`, {
+    method: 'POST',
+    body: JSON.stringify({ role }),
+  })
+  const session = {
+    token: data.token,
+    refresh_token: data.refresh_token || '',
+    user: normalizeUser(data.user, role),
+    provider: 'api_v1_demo',
+  }
+  try {
+    localStorage.setItem('navicane.auth.v1', JSON.stringify({ token: session.token, refresh_token: session.refresh_token, user: session.user }))
+  } catch {}
+  return session
+}
+
 export async function registerAccount({ email, password, role, name }) {
   if (isSupabaseConfigured()) {
     const data = await supabaseFetch('/signup', {

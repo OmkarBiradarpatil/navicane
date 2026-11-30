@@ -42,6 +42,11 @@ class LoginIn(BaseModel):
     password: str
 
 
+class DemoLoginIn(BaseModel):
+    role: Literal["user", "caregiver"] = "user"
+
+
+
 class AuthOut(BaseModel):
     token: str
     refresh_token: str | None = None

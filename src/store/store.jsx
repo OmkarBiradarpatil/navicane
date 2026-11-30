@@ -137,19 +137,15 @@ export function demoState() {
   return {
     ...DEFAULT_STATE,
     onboarded: true,
-    contacts: [
-      { id: 'c1', name: 'Priya Sharma', phone: '+1 415 555 0132', email: 'priya@example.com', relation: 'Sister' },
-      { id: 'c2', name: 'Daniel Okafor', phone: '+1 415 555 0148', email: 'daniel@example.com', relation: 'Friend' },
-      { id: 'c3', name: 'Mom', phone: '+1 408 555 0177', email: 'mom@example.com', relation: 'Family' },
-    ],
+    contacts: [],
     trigger: 'bluetooth',
     bluetooth: { deviceName: 'Navicane Button', paired: true },
     webhook: { url: 'https://hooks.example.com/navicane/9f2a', verified: true },
     settings: { theme: 'system', countdownSeconds: 10, shareLocation: true, sirenOnAlert: false },
     history: [
-      { id: 'h1', at: now - 1000 * 60 * 60 * 6, type: 'alert', result: 'success', delivered: 3, total: 3, trigger: 'Held SOS button', location: '37.7749, -122.4194' },
-      { id: 'h2', at: now - 1000 * 60 * 60 * 30, type: 'test', result: 'success', delivered: 3, total: 3, trigger: 'Test system', location: '37.7749, -122.4194' },
-      { id: 'h3', at: now - 1000 * 60 * 60 * 74, type: 'alert', result: 'partial', delivered: 2, total: 3, trigger: 'Bluetooth button', location: '37.3861, -122.0839' },
+      { id: 'h1', at: now - 1000 * 60 * 60 * 6, type: 'alert', result: 'success', delivered: 1, total: 1, trigger: 'Held SOS button', location: '37.7749, -122.4194' },
+      { id: 'h2', at: now - 1000 * 60 * 60 * 30, type: 'test', result: 'success', delivered: 1, total: 1, trigger: 'Test system', location: '37.7749, -122.4194' },
+      { id: 'h3', at: now - 1000 * 60 * 60 * 74, type: 'alert', result: 'success', delivered: 1, total: 1, trigger: 'Bluetooth button', location: '37.3861, -122.0839' },
     ],
     location: { enabled: true, label: 'Location on' },
     network: { online: true },

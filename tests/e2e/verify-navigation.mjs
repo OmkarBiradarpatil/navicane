@@ -48,8 +48,9 @@ for (const [label, route] of [
   assert(page.url().includes('#/home'), `Expected Back from ${route} to return to Home`)
 }
 
-// TEST 7-10: Overview (#/dashboard) auth/backend recovery + Back to Home
-await page.goto(`${BASE}/?demo=1#/dashboard`, { waitUntil: 'networkidle' })
+// TEST 7-10: Overview (#/dashboard) auth/backend recovery + Back to Home (when unauthenticated)
+await page.evaluate(() => localStorage.removeItem('navicane.auth.v1'))
+await page.goto(`${BASE}/#/dashboard`, { waitUntil: 'networkidle' })
 await page.waitForSelector('text=/Authentication Required|Backend Sync Unavailable/', { timeout: 5000 })
 assert(await page.getByRole('button', { name: /Sign In Again/i }).isVisible(), 'Sign In Again must be visible')
 assert(await page.getByRole('button', { name: /Retry/i }).isVisible(), 'Retry must be visible')

@@ -53,7 +53,27 @@ Telegram webhooks require HTTPS. For local development without exposing `localho
 
 ---
 
-## 5. Verification Status & Honest Boundary
+## 5. Caregiver Linking & Bot Commands
 
-- Automated backend checks (`backend/tests/test_phase7_telegram.py`) verify token hashing/single-use enforcement, webhook secret validation, command/callback authorization, stop/update race protection, and delivery error handling using a controlled stub `FakeTelegramClient`.
-- **Live BotFather end-to-end delivery (`P7-31`) remains Pending** until real `@BotFather` credentials and a real caregiver Telegram chat are configured on a target host.
+### Linking Flow
+1. Teammate authenticates using the **Shared Team Demo Login**.
+2. Navigates to **Caregivers** (`/caregivers`).
+3. Clicks **"Link Telegram"** on the active demo caregiver row (`demo.caregiver@navicane.test`).
+4. The system issues a genuine single-use token and deep link:
+   `https://t.me/NavicaneCareBot?start=<token>`
+5. Opening this link in Telegram sends `/start <token>` to `@NavicaneCareBot`.
+6. `polling.py` receives the update, verifies the SHA-256 token hash, confirms the relationship is active, binds the caregiver's Telegram `chat_id` and username, and replies:
+   *"Your Telegram account is now linked as a caregiver for Demo Cane User."*
+
+### Supported Bot Commands
+- `/start` or `/start <token>`: Welcome message or link consumption.
+- `/help`: Detailed command guide and emergency escalation steps.
+- `/status`: Returns live active SOS and location-sharing status for linked cane users.
+- `/location`: Returns latest reported coordinates with an interactive OpenStreetMap link.
+- `/stop`: Stops location sharing for the active emergency session while preserving audit records.
+
+---
+
+## 6. Shared Demo Limitation Notice
+The data model connects one Telegram chat per active `CaregiverRelationship`. In the single shared demo environment, the demo caregiver link is shared by the team. When one teammate links their Telegram account, alert broadcasts are directed to that account. Re-linking or unlinking is supported at any time via the Caregivers console.
+

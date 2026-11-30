@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { User, Users, Mail, Lock, Eye, EyeOff, ArrowRight, AlertCircle, Headphones, X, Check, Copy, ShieldCheck } from 'lucide-react'
 import { useRouter } from '../../app/router.jsx'
 import { useStore } from '../../store/store.jsx'
-import { signIn, startGoogleSignIn } from '../../services/authService.js'
+import { signIn, startGoogleSignIn, demoSignIn } from '../../services/authService.js'
 
 export default function Welcome() {
   const { navigate } = useRouter()
@@ -74,6 +74,22 @@ export default function Welcome() {
       startGoogleSignIn({ role })
     } catch (err) {
       setError(err.message)
+    }
+  }
+
+  async function handleDemoLogin() {
+    setLoading(true)
+    setError('')
+    try {
+      const session = await demoSignIn({ role })
+      setAuth({ token: session.token, refresh_token: session.refresh_token || '', user: session.user })
+      seedDemo()
+      setSupportOpen(false)
+      navigate(role === 'caregiver' ? '/caregiver' : '/home')
+    } catch (err) {
+      setError(err.message || 'Demo login failed. Make sure the backend server is running.')
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -218,6 +234,17 @@ export default function Welcome() {
             <span>Continue with Google</span>
           </button>
 
+          <button
+            type="button"
+            className="auth-google-btn"
+            style={{ marginTop: 10, border: '1px solid #10b981', color: '#10b981', background: 'rgba(16, 185, 129, 0.08)' }}
+            onClick={handleDemoLogin}
+            disabled={loading}
+          >
+            <ShieldCheck size={18} />
+            <span>Shared Team Demo ({role === 'caregiver' ? 'Caregiver' : 'Cane User'})</span>
+          </button>
+
           <div className="auth-footer-row">
             <span>Don&apos;t have an account?</span>
             <button
@@ -276,7 +303,7 @@ export default function Welcome() {
                 type="button"
                 className="auth-lime-btn"
                 style={{ height: 44, fontSize: 14 }}
-                onClick={() => { seedDemo(); setSupportOpen(false); navigate('/home') }}
+                onClick={handleDemoLogin}
               >
                 <ShieldCheck size={17} />
                 <span>Try Safe Demo Mode</span>

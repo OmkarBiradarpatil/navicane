@@ -21,6 +21,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { AppHeader, TabBar } from '../../components/ui/ui.jsx'
+import { navicaneApi } from '../../services/apiClient.js'
 import Esp32Graphic from './Esp32Graphic.jsx'
 import './virtual-lab.css'
 
@@ -60,6 +61,10 @@ export default function VirtualDeviceLab() {
   // --- Audio / Voice Assistant Status ---
   const [assistantSpeaking, setAssistantSpeaking] = useState(false)
   const [sosActive, setSosActive] = useState(false)
+  const [backendDeviceId, setBackendDeviceId] = useState(null)
+  const [backendDeviceIdentifier, setBackendDeviceIdentifier] = useState('NAV-VIRTUAL-001')
+  const [seq, setSeq] = useState(1)
+  const [lastSessionId, setLastSessionId] = useState(null)
 
   // Uptime Clock Ticker
   useEffect(() => {
@@ -107,12 +112,45 @@ export default function VirtualDeviceLab() {
     }
   }, [])
 
+  // Connect or register device on FastAPI backend
+  useEffect(() => {
+    let mounted = true
+    navicaneApi.listDevices().then((devices) => {
+      if (!mounted) return
+      if (devices && devices.length > 0) {
+        setBackendDeviceId(devices[0].id)
+        setBackendDeviceIdentifier(devices[0].device_identifier)
+        addEvent('DEVICE', `Connected to backend device: ${devices[0].device_identifier} (${devices[0].label}).`, 'vlab-timeline-badge-success')
+      } else {
+        navicaneApi.pairDevice({ device_identifier: 'NAV-VIRTUAL-001', label: 'Virtual ESP32 Device (Simulated)' })
+          .then((dev) => {
+            if (!mounted) return
+            setBackendDeviceId(dev.id)
+            setBackendDeviceIdentifier(dev.device_identifier)
+            addEvent('DEVICE', `Registered simulated device: ${dev.device_identifier} on backend.`, 'vlab-timeline-badge-success')
+          })
+          .catch(() => {})
+      }
+    }).catch(() => {})
+    return () => { mounted = false }
+  }, [addEvent])
+
   // --- Sensor Handlers ---
   const handleDistanceChange = (e) => {
     const val = parseInt(e.target.value, 10)
     setObstacleDistance(val)
     if (val <= 30) {
       addEvent('PROXIMITY', `Critical obstacle alert: Object at ${val} cm (< 30 cm threshold). Haptic vibration triggered.`, 'vlab-timeline-badge-warn')
+    }
+    if (backendDeviceId) {
+      navicaneApi.ingestDeviceEvent(backendDeviceId, {
+        v: 1,
+        type: 'SENSOR_TELEMETRY',
+        seq: seq,
+        ts: Math.floor(Date.now() / 1000),
+        s: [{ id: 'F', cm: val, q: 'OK', h: 'OK' }],
+      }).catch(() => {})
+      setSeq((s) => s + 1)
     }
   }
 
@@ -143,11 +181,12 @@ export default function VirtualDeviceLab() {
   }
 
   // --- Device Controls (Events) ---
-  const handleTriggerSos = () => {
+  const handleTriggerSos = async () => {
     setSosActive(true)
+    const idempotencyKey = `sim-sos-${Date.now()}`
     addEvent(
       'SOS (SIMULATED)',
-      'EMERGENCY SOS TRIGGERED (Simulated)! Device ID: NAV-VIRTUAL-001. Fixed GPS coordinates: 12.9716° N, 77.5946° E. Caregiver alert broadcast dispatched.',
+      `EMERGENCY SOS TRIGGERED (Simulated)! Device ID: ${backendDeviceIdentifier}. Coordinates: 12.9716° N, 77.5946° E. Submitting to FastAPI backend...`,
       'vlab-timeline-badge-sos'
     )
 
@@ -158,13 +197,54 @@ export default function VirtualDeviceLab() {
       window.speechSynthesis.speak(utterance)
     }
 
-    setTimeout(() => {
+    try {
+      const res = await navicaneApi.createSos({
+        device_id: backendDeviceId || null,
+        trigger_source: 'virtual_device_lab',
+        idempotency_key: idempotencyKey,
+        location: {
+          latitude: 12.9716,
+          longitude: 77.5946,
+          accuracy_meters: 10,
+          captured_at: new Date().toISOString(),
+          source: 'simulated_gps',
+        },
+      })
+      const sid = res.session?.id || 'unknown'
+      setLastSessionId(sid)
       addEvent(
-        'TELEGRAM (MOCK)',
-        'Telegram Caregiver Alert delivered: "🚨 NAVICANE SOS Alert from NAV-VIRTUAL-001 at (12.9716, 77.5946). Battery: ' + batteryLevel + '%."',
+        'BACKEND PERSISTED',
+        `SOS Session created & persisted: ${sid}. State: ${res.session?.emergency_status}, Sharing: ${res.session?.sharing_status}.`,
         'vlab-timeline-badge-success'
       )
-    }, 1200)
+
+      // Query delivery status
+      setTimeout(async () => {
+        try {
+          const deliveries = await navicaneApi.listSessionDeliveries(sid)
+          if (deliveries && deliveries.length > 0) {
+            const del = deliveries[0]
+            addEvent(
+              'TELEGRAM DISPATCH',
+              `Telegram Delivery: Status is ${del.status} (Channel: ${del.channel}). Caregiver alert dispatched.`,
+              del.status === 'SENT' ? 'vlab-timeline-badge-success' : 'vlab-timeline-badge-warn'
+            )
+          } else {
+            addEvent(
+              'TELEGRAM',
+              'No linked Telegram caregiver found. Link Telegram in Caregivers tab to receive live alerts.',
+              'vlab-timeline-badge-info'
+            )
+          }
+        } catch {}
+      }, 1200)
+    } catch (err) {
+      addEvent(
+        'BACKEND ERROR',
+        `Failed to persist SOS: ${err.message || 'API error'}`,
+        'vlab-timeline-badge-warn'
+      )
+    }
   }
 
   const handleTriggerAssistant = () => {
@@ -174,6 +254,17 @@ export default function VirtualDeviceLab() {
     } ${fallDetected ? 'Warning, fall orientation detected.' : 'Orientation stable.'} Battery at ${batteryLevel} percent.`
 
     addEvent('ASSISTANT', statusMsg, 'vlab-timeline-badge-info')
+
+    if (backendDeviceId) {
+      navicaneApi.ingestDeviceEvent(backendDeviceId, {
+        v: 1,
+        type: 'DEVICE_STATUS',
+        seq: seq,
+        ts: Math.floor(Date.now() / 1000),
+        state: 'CONNECTED',
+      }).catch(() => {})
+      setSeq((s) => s + 1)
+    }
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel()

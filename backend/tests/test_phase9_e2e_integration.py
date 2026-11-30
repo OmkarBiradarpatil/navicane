@@ -78,7 +78,7 @@ def test_complete_connected_emergency_workflow(e2e_env, monkeypatch):
     fake_bot = FakeTelegramBotClient()
 
     # Monkeypatch Telegram bot client in dispatcher
-    monkeypatch.setattr("app.telegram.dispatcher.TelegramBotClient", lambda: fake_bot)
+    monkeypatch.setattr("app.telegram.dispatcher.TelegramBotClient", lambda *args, **kwargs: fake_bot)
 
     # 1. User & Caregiver Registration & Linking
     res_user = client.post(

@@ -82,8 +82,11 @@ export async function apiRequest(path, { method = 'GET', body, token } = {}) {
 export const navicaneApi = {
   getDashboardSummary: () => apiRequest('/api/v1/dashboard/summary'),
   getMe: () => apiRequest('/api/v1/me'),
+  demoLogin: (role = 'user') => apiRequest('/api/v1/auth/demo-login', { method: 'POST', body: { role } }),
   listDevices: () => apiRequest('/api/v1/devices'),
   pairDevice: (payload) => apiRequest('/api/v1/devices/pair', { method: 'POST', body: payload }),
+  ingestDeviceEvent: (deviceId, payload) =>
+    apiRequest(`/api/v1/devices/${deviceId}/events`, { method: 'POST', body: payload }),
   listCaregivers: () => apiRequest('/api/v1/caregivers'),
   listPendingInvitations: () => apiRequest('/api/v1/caregivers/invitations/pending'),
   inviteCaregiver: (caregiver_email) =>
