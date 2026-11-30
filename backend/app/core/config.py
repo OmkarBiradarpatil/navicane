@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     telegram_mode: str = "webhook"  # "webhook" | "polling"
     telegram_linking_ttl_minutes: int = 10
 
+    # Phase 8 — Data Retention and Privacy Policy
+    location_retention_days: int = 90
+    expired_token_cleanup_hours: int = 24
+
     @model_validator(mode="after")
     def validate_security_and_db(self) -> "Settings":
         if not self.database_url.startswith(("postgresql://", "postgresql+psycopg://")):

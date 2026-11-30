@@ -70,11 +70,14 @@ def _issue_refresh_token(db: Session, user_id: str) -> str:
 @router.get("/health", tags=["health"])
 def health_check(db: Session = Depends(get_db)):
     check_db_health(db)
+    settings = get_settings()
     return {
         "ok": True,
         "api_version": "v1",
         "database": "ok",
         "rate_limiter": auth_rate_limiter.status(),
+        "telegram_configured": bool(settings.telegram_enabled and settings.telegram_bot_token),
+        "worker_configured": bool(settings.redis_url and settings.redis_url.strip()),
     }
 
 

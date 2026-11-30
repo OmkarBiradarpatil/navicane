@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class UserOut(BaseModel):
@@ -17,6 +17,24 @@ class RegisterIn(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     role: Literal["user", "caregiver"] = "user"
     full_name: str = ""
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_complexity(cls, v: str) -> str:
+        classes = 0
+        if any(c.islower() for c in v):
+            classes += 1
+        if any(c.isupper() for c in v):
+            classes += 1
+        if any(c.isdigit() for c in v):
+            classes += 1
+        if any(not c.isalnum() for c in v):
+            classes += 1
+        if classes < 2:
+            raise ValueError(
+                "Password must contain at least two character classes (uppercase, lowercase, digits, symbols)."
+            )
+        return v
 
 
 class LoginIn(BaseModel):
