@@ -57,4 +57,37 @@ class NavicaneMobileUnitTest {
         assertNull(dup)
         assertEquals(1, handler.pendingQueueSize())
     }
+
+    @Test
+    fun durableSosQueueSerializationAndRecovery() {
+        val handler = SosEventHandler()
+        val frame = SosEventFrame(1, 101L, 12000L, "sos-evt-101")
+        val loc = PhoneLocationResult(true, 12.971598, 77.594562, 8.5f, 12000L, false, "FRESH_FIX")
+
+        handler.handleSosEvent(frame, loc, online = false)
+        assertEquals(1, handler.pendingQueueSize())
+
+        // Serialize to JSON
+        val serialized = handler.serializeQueue()
+        assertTrue(serialized.contains("sos-evt-101"))
+        assertTrue(serialized.contains("12.971598"))
+
+        // Simulate app restart / new handler instance
+        val newHandler = SosEventHandler()
+        assertEquals(0, newHandler.pendingQueueSize())
+        newHandler.restoreQueue(serialized)
+
+        assertEquals(1, newHandler.pendingQueueSize())
+        val restored = newHandler.activeSos
+        assertNotNull(restored)
+        assertEquals("sos-evt-101", restored?.eventId)
+        assertEquals(12.971598, restored?.latitude!!, 0.0001)
+        assertEquals(77.594562, restored?.longitude!!, 0.0001)
+
+        // State update: mark backend confirmed
+        val confirmed = newHandler.markBackendConfirmed("sos-evt-101", "sess-xyz-999")
+        assertNotNull(confirmed)
+        assertEquals(SosDeliveryState.BACKEND_DELIVERY_CONFIRMED, confirmed?.deliveryState)
+        assertEquals("sess-xyz-999", confirmed?.sessionId)
+    }
 }

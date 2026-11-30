@@ -161,3 +161,31 @@ class TelegramLinkOut(BaseModel):
     status: str
     expires_at: datetime
     deep_link: str | None = None
+
+
+class SensorObservationItemIn(BaseModel):
+    id: str = Field(min_length=1, max_length=4)
+    cm: float | None = None
+    q: str = Field(default="OK", max_length=8)
+    h: str = Field(default="OK", max_length=8)
+    t: int | None = None
+
+
+class DeviceEventIn(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    v: int = Field(default=1, ge=1, le=1)
+    type: str = Field(min_length=3, max_length=32)
+    seq: int = Field(ge=0)
+    ts: int = Field(ge=0)
+    event_id: str | None = None
+    s: list[SensorObservationItemIn] | None = None
+    state: str | None = None
+
+
+class DeviceEventOut(BaseModel):
+    ok: bool
+    device_id: str
+    event_type: str
+    seq: int
+    duplicate: bool = False
+    message: str

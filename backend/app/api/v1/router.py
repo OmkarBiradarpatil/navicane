@@ -24,7 +24,7 @@ from app.db.models import (
     User,
 )
 from app.db.session import check_db_health, get_db
-from app.events.adapter import ContractNotFrozenError, DeviceEventAdapter
+from app.events.adapter import DeviceEventAdapter, EventValidationError, SosRoutingError
 from app.sos.state_machine import create_sos_session, record_sos_location, stop_location_sharing
 from app.telegram.dispatcher import dispatch_pending_deliveries_for_session
 from app.telegram.handlers import process_telegram_update
@@ -34,6 +34,8 @@ from app.api.v1.schemas import (
     CaregiverInviteIn,
     CaregiverInviteOut,
     DeliveryOut,
+    DeviceEventIn,
+    DeviceEventOut,
     DeviceOut,
     DevicePairIn,
     LocationIn,
@@ -270,22 +272,61 @@ def get_device(device_id: str, current_user: User = Depends(get_current_user), d
     return DeviceOut.model_validate(device)
 
 
-@router.post("/devices/{device_id}/events", status_code=status.HTTP_501_NOT_IMPLEMENTED, tags=["devices"])
-def ingest_device_event_stub(device_id: str, request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+@router.post("/devices/{device_id}/events", response_model=DeviceEventOut, status_code=status.HTTP_200_OK, tags=["devices"])
+def ingest_device_event(
+    device_id: str,
+    payload: DeviceEventIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     if not auth_rate_limiter.allow(f"events:{current_user.id}"):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many device event requests.")
-    try:
-        device_event_adapter.ingest_event(device_id=device_id, payload={})
-    except ContractNotFrozenError as exc:
+
+    device = db.get(Device, device_id)
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found.")
+    if device.owner_user_id != current_user.id:
         record_audit_event(
             db,
             actor_user_id=current_user.id,
             entity_type="device",
             entity_id=device_id,
-            action="DEVICE_EVENT_CONTRACT_BLOCKED",
+            action="AUTHZ_DENIED",
+            metadata={"endpoint": "POST /api/v1/devices/{device_id}/events"},
         )
         db.commit()
-        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
+
+    try:
+        raw_dict = payload.model_dump(exclude_none=True)
+        result = device_event_adapter.ingest_event(device_id=device_id, payload=raw_dict)
+    except SosRoutingError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except EventValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+
+    device.last_seen_at = datetime.now(timezone.utc)
+    record_audit_event(
+        db,
+        actor_user_id=current_user.id,
+        entity_type="device",
+        entity_id=device_id,
+        action="DEVICE_EVENT_INGESTED",
+        metadata={
+            "event_type": result["event_type"],
+            "seq": result["seq"],
+            "duplicate": result["duplicate"],
+        },
+    )
+    db.commit()
+    return DeviceEventOut(
+        ok=result["ok"],
+        device_id=result["device_id"],
+        event_type=result["event_type"],
+        seq=result["seq"],
+        duplicate=result["duplicate"],
+        message=result["message"],
+    )
 
 
 @router.post("/caregivers/invitations", response_model=CaregiverInviteOut, status_code=status.HTTP_201_CREATED, tags=["caregivers"])

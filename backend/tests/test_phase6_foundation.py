@@ -122,7 +122,7 @@ def test_auth_device_caregiver_sos_lifecycle_and_idor(test_env):
             f"/api/v1/devices/{device_id}/events",
             headers={"Authorization": f"Bearer {user_token}"},
         ).status_code
-        == 501
+        in (422, 501)
     )
 
     # Caregiver invite & accept

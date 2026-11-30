@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.navicane.mobile.bluetooth.*
 import com.navicane.mobile.emergency.*
+import com.navicane.mobile.network.*
 
 private val BgDark = Color(0xFF0A0D12)
 private val SurfaceDark = Color(0xFF131822)
@@ -45,14 +46,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         locationService = PhoneLocationService(this)
+        sosHandler.loadFromStorage(filesDir)
 
         setContent {
+            val apiClient = remember { NavicaneApiClient() }
             var activeTab by remember { mutableStateOf(MobileTab.HOME) }
             var simMode by remember { mutableStateOf(false) }
             var latestTelemetry by remember { mutableStateOf<SensorTelemetryFrame?>(null) }
             var latestEnv by remember { mutableStateOf<EnvironmentStateFrame?>(null) }
             var latestAlert by remember { mutableStateOf<AlertStateFrame?>(null) }
-            var activeSos by remember { mutableStateOf<ActiveSosRecord?>(null) }
+            var activeSos by remember { mutableStateOf<ActiveSosRecord?>(sosHandler.activeSos) }
             var lastError by remember { mutableStateOf<String?>(null) }
 
             bleManager = remember {
@@ -64,7 +67,22 @@ class MainActivity : ComponentActivity() {
                     onSos = { frame ->
                         val loc = locationService.getBestAvailableLocation()
                         val rec = sosHandler.handleSosEvent(frame, loc, online = false)
-                        if (rec != null) activeSos = rec
+                        if (rec != null) {
+                            activeSos = rec
+                            sosHandler.saveToStorage(filesDir)
+                            Thread {
+                                val res = apiClient.createSos(rec)
+                                runOnUiThread {
+                                    if (res.isSuccess && res.getOrNull()?.sessionId != null) {
+                                        activeSos = sosHandler.markBackendConfirmed(rec.eventId, res.getOrNull()!!.sessionId!!)
+                                        sosHandler.saveToStorage(filesDir)
+                                    } else {
+                                        activeSos = sosHandler.markDeliveryFailed(rec.eventId)
+                                        sosHandler.saveToStorage(filesDir)
+                                    }
+                                }
+                            }.start()
+                        }
                     },
                     onError = { lastError = it }
                 )
@@ -200,7 +218,23 @@ class MainActivity : ComponentActivity() {
                                     OutlinedButton(onClick = {
                                         val sos = SosEventFrame(1, 100L, System.currentTimeMillis(), "sim-sos-${System.currentTimeMillis()}")
                                         val loc = locationService.getBestAvailableLocation()
-                                        activeSos = sosHandler.handleSosEvent(sos, loc, online = false)
+                                        val rec = sosHandler.handleSosEvent(sos, loc, online = false)
+                                        if (rec != null) {
+                                            activeSos = rec
+                                            sosHandler.saveToStorage(filesDir)
+                                            Thread {
+                                                val res = apiClient.createSos(rec)
+                                                runOnUiThread {
+                                                    if (res.isSuccess && res.getOrNull()?.sessionId != null) {
+                                                        activeSos = sosHandler.markBackendConfirmed(rec.eventId, res.getOrNull()!!.sessionId!!)
+                                                        sosHandler.saveToStorage(filesDir)
+                                                    } else {
+                                                        activeSos = sosHandler.markDeliveryFailed(rec.eventId)
+                                                        sosHandler.saveToStorage(filesDir)
+                                                    }
+                                                }
+                                            }.start()
+                                        }
                                     }) { Text("Sim SOS", color = RedEmergency) }
                                 }
                             }
@@ -216,6 +250,14 @@ class MainActivity : ComponentActivity() {
                                     Button(onClick = { requestAllPermissions() }) { Text("Grant Permissions") }
                                     OutlinedButton(onClick = { PlatformHandoffs.openSystemVoiceAssistant(this@MainActivity) }) { Text("Voice Handoff", color = Color.White) }
                                 }
+                            }
+
+                            DarkCard {
+                                Text("Cloud & Backend Sync (Phase 9)", color = Color.White, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(6.dp))
+                                Text("Backend: ${apiClient.baseUrl}", color = MutedText, fontSize = 12.sp)
+                                Text("Auth State: ${if (apiClient.session != null) "Authenticated (${apiClient.session!!.email})" else "Local Only (Queue Enabled)"}", color = if (apiClient.session != null) LimeAccent else AmberWarn, fontSize = 12.sp)
+                                Text("Durable Offline Queue: ${sosHandler.pendingQueueSize()} items persisted to storage", color = MutedText, fontSize = 11.sp)
                             }
                         }
                     }

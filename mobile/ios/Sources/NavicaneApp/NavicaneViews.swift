@@ -125,6 +125,14 @@ struct SettingsView: View {
                 Text("CoreBluetooth background scanning is limited by iOS.")
                     .font(.caption)
                     .foregroundColor(.secondary)
+
+                Section("Cloud & Backend Sync (Phase 9)") {
+                    Text("Backend: http://localhost:8000")
+                        .font(.footnote)
+                    Text("API Surface: /api/v1/* (FastAPI / PostgreSQL)")
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
             }
             .navigationTitle("Settings")
         }
