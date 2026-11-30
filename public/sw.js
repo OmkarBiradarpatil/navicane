@@ -1,5 +1,5 @@
-// OpenSOS service worker — offline app shell (network-first, cache fallback).
-const CACHE = 'opensos-v1'
+// Navicane service worker — offline app shell (network-first, cache fallback).
+const CACHE = 'navicane-v1'
 
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))

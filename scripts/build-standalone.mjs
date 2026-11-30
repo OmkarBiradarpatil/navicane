@@ -1,12 +1,12 @@
 // Bundles the whole app into ONE self-contained HTML file that runs with no
-// server (double-click to open in any modern browser). Output: opensos.html
+// server (double-click to open in any modern browser). Output: navicane.html
 import { build } from 'esbuild'
 import { writeFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const outFile = process.env.OUT || resolve(root, 'opensos.html')
+const outFile = process.env.OUT || resolve(root, 'navicane.html')
 
 const result = await build({
   entryPoints: [resolve(root, 'src/main.jsx')],
@@ -32,7 +32,7 @@ const html = `<!doctype html>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <meta name="theme-color" content="#ffffff" />
-<title>OpenSOS</title>
+<title>Navicane</title>
 <style>${css}</style>
 </head>
 <body>

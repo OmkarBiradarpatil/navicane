@@ -1,7 +1,7 @@
 {
-  "name": "OpenSOS",
-  "short_name": "OpenSOS",
-  "description": "A calm, reliable way to alert the people you trust in an emergency.",
+  "name": "Navicane",
+  "short_name": "Navicane",
+  "description": "Emergency SOS, location-sharing and connected-device emergency response platform.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
