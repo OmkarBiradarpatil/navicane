@@ -537,9 +537,9 @@ code {
 .hero-crop-frame {
   position: relative;
   width: 100%;
-  aspect-ratio: 941 / 818;
+  aspect-ratio: 941 / 832;
   overflow: hidden;
-  background: #f4f7f9;
+  background: #edf2f6;
   flex-shrink: 0;
 }
 
@@ -550,9 +550,12 @@ code {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 8px;
-  background: #ffffff;
-  border-bottom: 1px solid rgba(5, 5, 5, 0.05);
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
+  background:
+    radial-gradient(ellipse 65% 95% at 18% 20%, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0) 70%),
+    radial-gradient(ellipse 55% 90% at 82% 15%, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0) 72%),
+    radial-gradient(ellipse 70% 80% at 50% 85%, rgba(235, 242, 248, 0.85) 0%, rgba(235, 242, 248, 0) 75%),
+    linear-gradient(135deg, #f3f7fa 0%, #e5edf4 55%, #dce6ef 100%);
 }
 
 .landing-logo-img {
@@ -560,7 +563,8 @@ code {
   height: auto;
   object-fit: contain;
   display: block;
-  filter: contrast(1.06);
+  mix-blend-mode: multiply;
+  filter: contrast(1.08);
 }
 
 .support-pill {
@@ -570,15 +574,17 @@ code {
   height: 32px;
   padding: 0 11px;
   border-radius: 999px;
-  border: 1px solid rgba(5, 5, 5, 0.24);
-  background: #ffffff;
+  border: 1px solid rgba(5, 5, 5, 0.22);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   color: var(--obsidian);
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 650;
   cursor: pointer;
   flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
   transition: background 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
 }
 
@@ -680,7 +686,7 @@ code {
   width: 100%;
   height: auto;
   display: block;
-  margin-top: -15.6%;
+  margin-top: -14.2%;
   user-select: none;
   -webkit-user-drag: none;
 }
