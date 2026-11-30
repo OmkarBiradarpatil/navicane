@@ -1,12 +1,12 @@
-import { useState } from 'react'
-import { User, Users, Mail, Lock, Eye, EyeOff, ArrowRight, AlertCircle } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { User, Users, Mail, Lock, Eye, EyeOff, ArrowRight, AlertCircle, Headphones, X, Check, Copy, ShieldCheck } from 'lucide-react'
 import { useRouter } from '../../app/router.jsx'
 import { useStore } from '../../store/store.jsx'
 import { signIn, startGoogleSignIn } from '../../services/authService.js'
 
 export default function Welcome() {
   const { navigate } = useRouter()
-  const { state, setAuth } = useStore()
+  const { state, setAuth, seedDemo } = useStore()
 
   const [role, setRole] = useState('user') // 'user' | 'caregiver'
   const [email, setEmail] = useState('')
@@ -14,6 +14,30 @@ export default function Welcome() {
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [supportOpen, setSupportOpen] = useState(false)
+  const [copiedDiag, setCopiedDiag] = useState(false)
+
+  useEffect(() => {
+    if (!supportOpen) return
+    const onKey = (e) => { if (e.key === 'Escape') setSupportOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [supportOpen])
+
+  async function copyDiagnostics() {
+    const diag = [
+      'Navicane v1.0.0',
+      `Online: ${navigator.onLine}`,
+      `Web Bluetooth: ${'bluetooth' in navigator}`,
+      `Geolocation: ${'geolocation' in navigator}`,
+      `ServiceWorker: ${'serviceWorker' in navigator}`,
+    ].join('\n')
+    try {
+      await navigator.clipboard.writeText(diag)
+      setCopiedDiag(true)
+      setTimeout(() => setCopiedDiag(false), 2000)
+    } catch {}
+  }
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -57,6 +81,25 @@ export default function Welcome() {
     <div className="welcome-shell">
       {/* Upper Visual Hero: uses the exact supplied Navicane artwork, cropped cleanly above the embedded auth panel */}
       <div className="hero-crop-frame" aria-label="Navicane Assistive Mobility Platform">
+        <header className="landing-topbar">
+          <img
+            src="./brand/navicane-logo.png"
+            alt="NAVICANE — Assistive Mobility Platform"
+            className="landing-logo-img"
+            loading="eager"
+            decoding="async"
+          />
+          <button
+            type="button"
+            className="support-pill"
+            onClick={() => setSupportOpen(true)}
+            aria-label="Open Navicane Support"
+          >
+            <Headphones size={15} strokeWidth={2.2} />
+            <span>Support</span>
+          </button>
+        </header>
+
         <img
           src="./brand/navicane-hero.png"
           alt="Navicane Smart Assistive Cane — See Beyond. Move Without Limits."
@@ -188,6 +231,69 @@ export default function Welcome() {
           </div>
         </section>
       </main>
+
+      {supportOpen && (
+        <div
+          className="support-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="support-title"
+          onClick={(e) => { if (e.target === e.currentTarget) setSupportOpen(false) }}
+        >
+          <div className="support-sheet">
+            <div className="support-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Headphones size={18} />
+                <h2 id="support-title" style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Navicane Support</h2>
+              </div>
+              <button
+                type="button"
+                className="support-close"
+                onClick={() => setSupportOpen(false)}
+                aria-label="Close support"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="support-list">
+              <div className="support-item">
+                <strong>Smart Cane Pairing (BLE &amp; Wi-Fi)</strong>
+                <span>Sign in as a User, then open Trigger → Bluetooth button or Webhook / Wi-Fi to link your ESP32 cane.</span>
+              </div>
+              <div className="support-item">
+                <strong>Caregiver Monitoring</strong>
+                <span>Select the Caregiver tab and sign in to access the Caregiver Console and live relay alerts.</span>
+              </div>
+              <div className="support-item">
+                <strong>Emergency SOS</strong>
+                <span>In an active emergency, dial your local emergency services immediately.</span>
+              </div>
+            </div>
+
+            <div className="support-actions">
+              <button
+                type="button"
+                className="auth-lime-btn"
+                style={{ height: 44, fontSize: 14 }}
+                onClick={() => { seedDemo(); setSupportOpen(false); navigate('/home') }}
+              >
+                <ShieldCheck size={17} />
+                <span>Try Safe Demo Mode</span>
+              </button>
+              <button
+                type="button"
+                className="auth-google-btn"
+                style={{ height: 42, fontSize: 13.5 }}
+                onClick={copyDiagnostics}
+              >
+                {copiedDiag ? <Check size={16} /> : <Copy size={16} />}
+                <span>{copiedDiag ? 'Diagnostics copied' : 'Copy system diagnostics'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
