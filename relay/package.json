@@ -1,9 +1,9 @@
 {
-  "name": "opensos-relay",
+  "name": "navicane-relay",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "OpenSOS Wi-Fi trigger relay (WebSocket, dependency-free).",
+  "description": "Navicane Wi-Fi trigger and email alert relay (WebSocket, dependency-free).",
   "scripts": {
     "start": "node server.mjs"
   },

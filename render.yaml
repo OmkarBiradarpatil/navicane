@@ -1,8 +1,8 @@
-# Render Blueprint for the OpenSOS Wi-Fi relay.
-# In Render: New +  ->  Blueprint  ->  pick the OpenSOS repo  ->  Apply.
+# Render Blueprint for the Navicane Wi-Fi relay.
+# In Render: New +  ->  Blueprint  ->  pick the navicane repo  ->  Apply.
 services:
   - type: web
-    name: opensos-relay
+    name: navicane-relay
     runtime: node
     plan: free
     rootDir: relay

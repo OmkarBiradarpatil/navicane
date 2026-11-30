@@ -1,14 +1,15 @@
 {
-  "name": "opensos",
+  "name": "navicane",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "OpenSOS — a calm, minimalist personal emergency alert app (mock mode).",
+  "description": "Navicane — Emergency SOS, location-sharing and connected-device emergency response platform.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "preview:screenshots": "vite build && node scripts/screenshots.mjs"
+    "preview:screenshots": "vite build && node scripts/screenshots.mjs",
+    "test:relay": "node tests/integration/verify-relay.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.454.0",

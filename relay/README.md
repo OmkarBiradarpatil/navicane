@@ -1,4 +1,4 @@
-# OpenSOS relay (Wi-Fi trigger)
+# Navicane Relay (Wi-Fi Trigger & Email Alerts)
 
 A tiny, dependency-free WebSocket relay so a remote Wi-Fi/cellular SOS device can
 trigger the app. One-way: **device → relay → app**.
@@ -43,24 +43,24 @@ on-screen button.
 This repo includes a Render Blueprint (`render.yaml`), so deploying is almost
 one click.
 
-1. Push the repo to GitHub (you already have it at github.com/TinyAnts/OpenSOS).
+1. Push the repo to GitHub (`navicane`).
 2. Go to https://render.com, sign in with GitHub.
-3. **New +  →  Blueprint**, pick the **OpenSOS** repo, click **Apply**.
-   Render reads `render.yaml`, creates the `opensos-relay` web service, and
+3. **New +  →  Blueprint**, pick the **navicane** repo, click **Apply**.
+   Render reads `render.yaml`, creates the `navicane-relay` web service, and
    generates a random `TOKEN` for you.
-4. When it goes live you get a URL like `https://opensos-relay.onrender.com`.
+4. When it goes live you get a URL like `https://navicane-relay.onrender.com`.
 5. Find your token: service → **Environment** → copy the `TOKEN` value.
 6. In the app (**Trigger → Webhook & Wi-Fi**) enter, using your URL + token:
 
    ```
-   wss://opensos-relay.onrender.com/subscribe?token=YOUR_TOKEN
+   wss://navicane-relay.onrender.com/subscribe?token=YOUR_TOKEN
    ```
 
    Press **Test connection** → "Connected and listening for triggers."
 7. Fire a test the way the device will:
 
    ```bash
-   curl -X POST "https://opensos-relay.onrender.com/trigger?token=YOUR_TOKEN" \
+   curl -X POST "https://navicane-relay.onrender.com/trigger?token=YOUR_TOKEN" \
         -H "Content-Type: application/json" -d '{"deviceId":"unit-1"}'
    ```
 
@@ -77,8 +77,8 @@ The relay can email your contacts when an SOS fires. Add these on Render
 (service → **Environment**):
 
 - `RESEND_API_KEY` — your Resend API key (kept on the server, never in the app).
-- `MAIL_FROM` — optional sender, e.g. `OpenSOS <alerts@yourdomain.com>`.
-  Defaults to `OpenSOS <onboarding@resend.dev>`.
+- `MAIL_FROM` — optional sender, e.g. `Navicane <alerts@yourdomain.com>`.
+  Defaults to `Navicane <onboarding@resend.dev>`.
 
 The app derives the relay address from the **Webhook & Wi-Fi** URL you already
 set (same host + token), and calls `POST /alert`. Each contact with an email
@@ -92,7 +92,7 @@ Free tier allows ~100 emails/day, 3,000/month.
 Test directly:
 
 ```bash
-curl -X POST "https://opensos-relay.onrender.com/alert?token=YOUR_TOKEN" \
+curl -X POST "https://navicane-relay.onrender.com/alert?token=YOUR_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"contacts":[{"name":"Me","email":"you@example.com"}],"location":{"label":"51.5,-0.1","mapsUrl":"https://maps.google.com/?q=51.5,-0.1"},"test":true}'
 ```

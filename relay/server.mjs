@@ -1,4 +1,4 @@
-// OpenSOS reference relay.
+// Navicane reference relay.
 //   1) Wi-Fi trigger: device POST /trigger  ->  broadcast to subscribed apps (WebSocket).
 //   2) Email alerts:  app  POST /alert      ->  send emails to contacts via Resend.
 //
@@ -12,7 +12,7 @@ import { createHash, randomUUID } from 'node:crypto'
 const PORT = process.env.PORT || 8787
 const TOKEN = process.env.TOKEN || 'changeme'
 const RESEND_API_KEY = process.env.RESEND_API_KEY || ''
-const MAIL_FROM = process.env.MAIL_FROM || 'OpenSOS <onboarding@resend.dev>'
+const MAIL_FROM = process.env.MAIL_FROM || 'Navicane <onboarding@resend.dev>'
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11' // WebSocket magic string
 
 const clients = new Set()
@@ -75,7 +75,7 @@ const server = createServer(async (req, res) => {
   if (req.method === 'GET' && (req.url === '/' || req.url.startsWith('/trigger') || req.url.startsWith('/alert'))) {
     res.writeHead(200, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' })
     return res.end(
-      'OpenSOS relay is running.\n\n' +
+      'Navicane relay is running.\n\n' +
       'This endpoint only acts on HTTP POST. Opening the link in a browser sends a GET, which does nothing.\n\n' +
       'To fire a test trigger from a terminal:\n' +
       '  curl.exe -X POST "https://<this-host>/trigger?token=YOUR_TOKEN"\n'
@@ -101,9 +101,9 @@ const server = createServer(async (req, res) => {
     const results = []
     for (const c of contacts) {
       if (!c.email) { results.push({ name: c.name, email: null, ok: false, error: 'no-email' }); continue }
-      const subject = isTest ? 'OpenSOS — test alert (no action needed)' : `SOS alert — someone needs help`
+      const subject = isTest ? 'Navicane — test alert (no action needed)' : `SOS alert — someone needs help`
       const lines = [
-        isTest ? 'This is a TEST from OpenSOS. No action is needed.' : 'An OpenSOS emergency alert was triggered.',
+        isTest ? 'This is a TEST from Navicane. No action is needed.' : 'A Navicane emergency alert was triggered.',
         '',
         `Hi ${c.name || 'there'},`,
         isTest
@@ -114,7 +114,7 @@ const server = createServer(async (req, res) => {
         loc.mapsUrl ? `Map: ${loc.mapsUrl}` : '',
         '',
         `Time: ${when}`,
-        'Sent by OpenSOS.',
+        'Sent by Navicane.',
       ].filter(Boolean)
       const r = await sendEmail(c.email, subject, lines.join('\n'))
       results.push({ name: c.name, email: c.email, ok: r.ok, error: r.error })
@@ -144,5 +144,5 @@ server.on('upgrade', (req, socket) => {
 })
 
 server.listen(PORT, () => {
-  console.log(`OpenSOS relay on http://localhost:${PORT}  (token: ${TOKEN})  email: ${RESEND_API_KEY ? 'on' : 'off'}`)
+  console.log(`Navicane relay on http://localhost:${PORT}  (token: ${TOKEN})  email: ${RESEND_API_KEY ? 'on' : 'off'}`)
 })
