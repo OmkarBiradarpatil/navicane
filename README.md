@@ -1,127 +1,235 @@
-# OpenSOS
+# Navicane
 
-**A free, installable, cross-platform web app for personal emergency alerting.**
-Press and hold one button to notify the people you trust and share your live
-location — from any modern phone or computer, with no app store, no hardware,
-and no subscription.
+**Emergency SOS, live location-sharing, and connected ESP32 hardware emergency response platform.**
 
-Live demo: **https://tinyants.github.io/OpenSOS/**
+Navicane is an installable, offline-capable Progressive Web App (PWA) paired with a lightweight, dependency-free WebSocket/HTTP relay and hardware trigger adapters (Bluetooth Low Energy & Wi-Fi). It is designed for rapid, low-friction emergency alerting from either a smartphone screen or a physical ESP32-powered assistive cane/button.
 
-OpenSOS is a Progressive Web App (PWA): it installs to the home screen, launches
-full-screen like a native app, and keeps working offline after first load. It is
-designed to be usable by older adults and people who are unwell — a single
-obvious action, large touch targets, high-contrast text, calm colour usage, and
-light/dark themes.
+---
 
-## What it does
+## Table of Contents
 
-- **One-press SOS** — a large press-and-hold button with a cancellable countdown
-  to prevent accidental alerts.
-- **Real location** — alerts include the user's GPS coordinates and a Google Maps
-  link (respects a "share location" setting).
-- **Email alerts to contacts** — trusted contacts are notified by email through a
-  small, token-secured relay. Works on every device, including iPhone.
-- **Universal Wi-Fi trigger** — an external device or another app can raise an
-  alert through the relay over a WebSocket; this works in **any browser**.
-- **Optional Bluetooth button** *(Android / desktop Chromium only)* — pair a
-  physical BLE button as an extra trigger.
-- **Local-first privacy** — contacts and history live in the browser; no accounts,
-  no server database.
-- **Event history**, **light/dark**, **reduced-motion**, offline support.
+1. [Core Capabilities](#core-capabilities)
+2. [System Architecture](#system-architecture)
+3. [Technology Stack](#technology-stack)
+4. [Repository Structure](#repository-structure)
+5. [Local Installation](#local-installation)
+6. [Development Commands](#development-commands)
+7. [Environment Configuration](#environment-configuration)
+8. [Backend Relay Setup](#backend-relay-setup)
+9. [ESP32 Hardware Integration](#esp32-hardware-integration)
+10. [Testing & Verification](#testing--verification)
+11. [Deployment](#deployment)
+12. [Security Considerations](#security-considerations)
+13. [License & Third-Party Attribution](#license--third-party-attribution)
 
-## Cross-platform reach
+---
 
-Every core capability — on-screen SOS, the Wi-Fi trigger, GPS location, email
-delivery, installability, and offline use — works on Android, iOS, and desktop
-browsers alike. Only the optional Bluetooth button depends on Web Bluetooth and
-is therefore limited to Chromium-based platforms (Android / desktop). See the
-paper in [`paper/`](paper/) for the full analysis and figures.
+## Core Capabilities
 
-## Getting started
+- **One-Press & Hold SOS Trigger:** 1.2-second press-and-hold emergency button with a configurable cancellation countdown (5s, 10s, 15s, or 30s).
+- **Physical Hardware Triggers:**
+  - **Bluetooth Low Energy (BLE):** Web Bluetooth GATT notification listener (`src/devices/ble/ble.js`) for local ESP32 assistive hardware.
+  - **Wi-Fi / Cloud Relay:** Real-time WebSocket subscription (`src/devices/wifi/wifi.js`) triggered by `POST /trigger` from remote ESP32 devices.
+- **Real-Time Location Acquisition:** Acquires high-accuracy device coordinates via the browser Geolocation API (`navigator.geolocation`) and attaches Google Maps links to alerts, with graceful fallback when GPS is unavailable.
+- **Emergency Contact Management & History:** Local-first storage (`localStorage` under `navicane.state.v1` with automatic migration from legacy keys) for trusted contacts and alert/test audit logs.
+- **Transactional Email Alerts:** Relay-backed email dispatch via Resend (`POST /alert`) with per-contact delivery status reporting.
+- **Offline-Ready PWA:** Installable web manifest (`public/manifest.webmanifest`) and network-first service worker (`public/sw.js`).
+- **Safe Demo Mode:** Append `?demo=1#/home` to explore the full UI with pre-seeded demo contacts and history without sending real alerts.
 
-```bash
-npm install
-npm run dev -- --host 0.0.0.0     # http://localhost:5173
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+  ESP32_BLE["ESP32 (BLE GATT Notify)"] -->|Web Bluetooth| App["Navicane PWA (React 18 + Vite)"]
+  ESP32_WiFi["ESP32 (Wi-Fi POST /trigger)"] -->|HTTPS POST + Token| Relay["Navicane Relay (Node >= 18)"]
+  Relay -->|WSS /subscribe| App
+  App -->|HTTPS POST /alert| Relay
+  Relay -->|REST API| Resend["Resend Email API"]
+  App -->|Geolocation API| GPS["Device GPS"]
 ```
 
-Complete the short onboarding to reach the home dashboard. Routing is hash-based,
-so any screen can be deep-linked; append `?demo=1` for seeded demo data:
+### Key Architectural Layers
 
-```
-http://localhost:5173/?demo=1#/home
-http://localhost:5173/?demo=1#/alert?view=partial
-```
+- **Application Shell (`src/app/`):** Hash-based router (`router.jsx`) and root composition (`App.jsx`) that listens globally to hardware trigger events.
+- **Feature Modules (`src/features/`):** Domain-isolated UI modules for `sos`, `contacts`, `history`, and `settings`.
+- **Device Layer (`src/devices/`):** Hardware protocol adapters (`ble/ble.js`, `wifi/wifi.js`) decoupled from React UI via `deviceManager.js`.
+- **Services & Store (`src/services/`, `src/store/`):** Alert orchestration (`alertService.js`), GPS acquisition, and persistent client state (`store.jsx`).
 
-## Triggers
+---
 
-| Channel | How it works | Platform reach |
+## Technology Stack
+
+| Layer | Technology | Notes |
 |---|---|---|
-| Press & hold | Hold the on-screen SOS button; a cancellable countdown then sends | All devices/browsers |
-| Wi-Fi relay | An external device/app sends a token-authenticated request to the relay; the app receives it over a WebSocket | All devices/browsers (incl. iOS) |
-| Bluetooth button (optional) | A paired BLE peripheral fires the alert | Android / desktop Chromium |
+| **Frontend** | React 18, Vite 5, `lucide-react` | Zero CSS frameworks; custom design tokens in `src/styles/styles.css` |
+| **PWA** | Web App Manifest + Service Worker | Network-first caching (`navicane-v1`) |
+| **Hardware (Local)** | Web Bluetooth API | Chromium (Desktop / Android Chrome & Edge) |
+| **Hardware (Remote)** | Native WebSocket + HTTP JSON | RFC 6455 WebSocket server in `relay/server.mjs` |
+| **Backend Relay** | Node.js `>=18` (zero dependencies) | Uses built-in `node:http`, `node:crypto`, and `fetch` |
+| **Email Delivery** | Resend REST API | Optional; requires `RESEND_API_KEY` |
 
-## Real alerts (email + GPS)
+---
 
-The relay (in [`relay/`](relay/)) both forwards Wi-Fi triggers and sends contact
-emails via [Resend](https://resend.com). Deploy it free on Render and set the
-`RESEND_API_KEY` (and shared `TOKEN`) as environment variables; the API key never
-touches the browser. Full steps: [`relay/README.md`](relay/README.md) and
-[`docs/DEPLOY.md`](docs/DEPLOY.md).
+## Repository Structure
 
-## Screenshots
+```text
+Navicane/
+├── .github/workflows/       # GitHub Pages CI/CD workflow
+├── docs/
+│   ├── architecture/        # Frontend, routing, state & SOS lifecycle docs
+│   ├── deployment/          # Relay audit & deployment guides
+│   ├── development/         # Environment, testing checklist & roadmap
+│   ├── hardware/            # ESP32 Wi-Fi & BLE protocol specifications
+│   ├── integration/         # Hardware integration overview
+│   ├── security/            # Threat model & relay hardening notes
+│   └── THIRD_PARTY_NOTICES.md
+├── public/
+│   ├── brand/               # Navicane SVG brand mark
+│   ├── icons/               # PWA & favicon PNG assets
+│   ├── manifest.webmanifest # PWA metadata
+│   └── sw.js                # Service worker
+├── relay/
+│   ├── .env.example         # Safe environment variable template
+│   ├── package.json         # Relay manifest
+│   ├── README.md            # Relay quickstart
+│   └── server.mjs           # Dependency-free HTTP + WebSocket relay
+├── scripts/                 # Standalone bundler & screenshot automation
+├── src/
+│   ├── app/                 # App.jsx & hash router
+│   ├── components/ui/       # Shared UI primitives (AppHeader, Brand, TabBar)
+│   ├── devices/             # BLE, Wi-Fi & global deviceManager bus
+│   ├── features/            # sos, contacts, history, settings
+│   ├── services/            # alertService.js (GPS + relay alert dispatch)
+│   ├── store/               # React Context + localStorage persistence
+│   ├── styles/              # Global CSS variables & dark/light themes
+│   └── main.jsx             # Entry point & SW registration
+├── tests/integration/       # Automated relay & WebSocket verification
+├── .env.example             # Root environment template
+├── index.html               # App HTML shell
+├── LICENSE                  # MIT License
+├── package.json             # Frontend manifest & scripts
+├── render.yaml              # Render Blueprint for relay deployment
+└── vite.config.js           # Vite configuration
+```
+
+---
+
+## Local Installation
+
+### Prerequisites
+
+- **Node.js:** `>= 18` (verified on `v24.13.0`)
+- **npm:** `>= 9` (verified on `11.6.2`)
+- **Git:** `>= 2.30`
+
+### Setup
 
 ```bash
-npm run preview:screenshots        # builds, then captures every screen
+git clone https://github.com/OmkarBiradarpatil/navicane.git
+cd navicane
+npm ci
 ```
 
-Output is written to `preview/<viewport>/` and browsable via `preview/index.html`.
-(Needs Playwright's Chromium once: `npx playwright install chromium`.)
+---
 
-## Deploy
+## Development Commands
 
-The repo includes a GitHub Pages workflow (`.github/workflows/deploy.yml`); every
-push to `main` builds and publishes automatically. Enable it under
-**Settings → Pages → Source: GitHub Actions**. The Wi-Fi/email relay deploys free
-on Render via the included `render.yaml` blueprint.
+| Command | Description |
+|---|---|
+| `npm run dev` | Start Vite development server at `http://localhost:5173` |
+| `npm run build` | Build production bundle into `dist/` |
+| `npm run preview` | Preview production build locally on port `4173` |
+| `npm run test:relay` | Run automated relay health, auth (`401`), and WebSocket trigger tests |
+| `node relay/server.mjs` | Start the local WebSocket & email relay on port `8787` |
 
-## Research paper & figures
+**Demo Mode URL:** `http://localhost:5173/?demo=1#/home`
 
-The `paper/` folder contains the manuscript and a reproducible figure pipeline:
+---
 
-- [`paper/OpenSOS_paper.docx`](paper/OpenSOS_paper.docx) — the paper.
-- [`paper/OpenSOS_figures.ipynb`](paper/OpenSOS_figures.ipynb) — a Jupyter
-  notebook that regenerates **every figure** (charts, architecture diagram, and
-  app-screenshot montages). Edit the data block and *Run All*.
-- `paper/figures/` — the generated figures; `paper/screens/` — the app
-  screenshots used by the montages.
+## Environment Configuration
 
-See [`paper/README.md`](paper/README.md) for how to run the notebook.
+Never commit `.env` files or API tokens. Copy the template to `relay/.env` for local relay configuration:
 
-## Project layout
-
-```
-src/                 React app (screens, router, store, devices, styles)
-relay/               reference Wi-Fi/email relay (Node, no deps)
-public/              PWA manifest, service worker, icons
-scripts/             screenshot capture + standalone build
-docs/                DEPLOY, SECURITY, INTEGRATION
-paper/               manuscript + figure-generating notebook
-.github/workflows/   GitHub Pages deploy
+```bash
+cp .env.example relay/.env
 ```
 
-## Documentation
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` | `8787` | Relay HTTP/WebSocket listening port |
+| `TOKEN` | `changeme` | Shared secret required on `/trigger`, `/alert`, and `/subscribe` |
+| `RESEND_API_KEY` | `""` | Resend API key for real emergency email delivery (optional) |
+| `MAIL_FROM` | `Navicane <onboarding@resend.dev>` | Verified sender address in Resend |
 
-- `docs/DEPLOY.md` — hosting the app (free, GitHub Pages) and the relay.
-- `docs/SECURITY.md` — prototype security; protecting the relay from abuse.
-- `docs/INTEGRATION.md` — connecting an embedded BLE / Wi-Fi SOS device.
-- `relay/README.md` — running the relay and enabling email alerts.
+---
 
-## Disclaimer
+## Backend Relay Setup
 
-OpenSOS is a research prototype, **not a certified medical device**. In demo mode
-no messages are sent; email is delivered only when the relay is configured with a
-provider key.
+Start the relay locally:
 
-## License
+```bash
+TOKEN=your-random-secret PORT=8787 node relay/server.mjs
+```
 
-MIT — see `LICENSE`.
+### Endpoints
+
+- `GET /health` → Returns `{ "ok": true, "email": <boolean> }`
+- `POST /trigger?token=<TOKEN>` → Broadcasts `{ "type": "sos", "deviceId": "...", "at": <ms>, "id": "<uuid>" }` to all connected WebSocket clients
+- `POST /alert?token=<TOKEN>` → Dispatches emergency emails to contacts with `email` via Resend
+- `WS /subscribe?token=<TOKEN>` → WebSocket stream for the Navicane web app
+
+See [docs/deployment/RELAY_AUDIT.md](docs/deployment/RELAY_AUDIT.md) for full details.
+
+---
+
+## ESP32 Hardware Integration
+
+Navicane supports two one-way (`device -> app`) ESP32 trigger pathways without modifying core alert logic:
+
+### 1. Wi-Fi Pathway (Cross-Platform)
+- **ESP32 Action:** Send `POST https://<relay-host>/trigger?token=<TOKEN>` with `Content-Type: application/json` and body `{"deviceId":"esp32-unit-1"}`.
+- **App Setup:** In **Trigger → Webhook / Wi-Fi**, connect to `wss://<relay-host>/subscribe?token=<TOKEN>`.
+
+### 2. Bluetooth Low Energy (BLE) Pathway (Offline-Capable)
+- **ESP32 Action:** Act as a BLE GATT Server advertising a custom Service UUID and a `NOTIFY` Characteristic. Any notification triggers the SOS countdown.
+- **App Setup:** In **Trigger → Bluetooth button → Advanced settings**, configure the `namePrefix`, `Service UUID`, and `Characteristic UUID`, then pair via Chrome/Edge.
+- **Browser Limitation:** Web Bluetooth requires Chromium (Chrome/Edge on Desktop or Android) over `https://` or `localhost`; it is not supported in iOS Safari or Firefox.
+
+See [docs/hardware/ESP32_INTEGRATION.md](docs/hardware/ESP32_INTEGRATION.md) for protocol specifications and hardware recommendations.
+
+---
+
+## Testing & Verification
+
+Run automated relay integration tests (no real emails sent):
+
+```bash
+npm run test:relay
+```
+
+For full manual, browser, GPS, and hardware testing procedures, see [docs/development/TESTING_CHECKLIST.md](docs/development/TESTING_CHECKLIST.md).
+
+---
+
+## Deployment
+
+- **Frontend (GitHub Pages):** Configured in [.github/workflows/deploy.yml](.github/workflows/deploy.yml) — builds `dist/` on push to `main` and deploys to GitHub Pages.
+- **Backend Relay (Render):** Configured in [render.yaml](render.yaml) — deploys `relay/` as a Node web service with an auto-generated `TOKEN`. For production emergency use, deploy on an always-on instance behind TLS (`wss://` / `https://`).
+
+---
+
+## Security Considerations
+
+- **Client-Side Privacy:** Contacts, alert history, and settings are stored locally in the browser (`localStorage`) with no central user database.
+- **Relay Token Protection:** Always use `wss://` and `https://` in production with a high-entropy `TOKEN` (`openssl rand -hex 24`).
+- **Abuse Mitigation:** Place the relay behind Cloudflare or a reverse proxy with IP rate limiting on `POST /trigger`.
+- See [docs/security/SECURITY.md](docs/security/SECURITY.md) for the full security posture.
+
+---
+
+## License & Third-Party Attribution
+
+Navicane is distributed under the [MIT License](LICENSE).  
+Third-party attributions and upstream open-source provenance are documented in [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
