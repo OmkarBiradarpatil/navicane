@@ -26,7 +26,12 @@ class LoginIn(BaseModel):
 
 class AuthOut(BaseModel):
     token: str
+    refresh_token: str | None = None
     user: UserOut
+
+
+class RefreshIn(BaseModel):
+    refresh_token: str = Field(min_length=16, max_length=256)
 
 
 class DevicePairIn(BaseModel):
@@ -109,3 +114,16 @@ class SOSCreateOut(BaseModel):
 class SOSStopOut(BaseModel):
     already_stopped: bool
     session: SOSSessionOut
+
+
+class DeliveryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    session_id: str
+    caregiver_user_id: str | None
+    channel: str
+    message_type: str
+    status: str
+    attempt_count: int
+    error_category: str | None = None
+    created_at: datetime

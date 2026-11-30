@@ -1,3 +1,4 @@
+import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -14,20 +15,25 @@ from app.db.models import (
     CaregiverRelationship,
     Device,
     LocationRecord,
+    NotificationDelivery,
+    RefreshToken,
     SOSSession,
     User,
 )
 from app.db.session import check_db_health, get_db
+from app.events.adapter import ContractNotFrozenError, DeviceEventAdapter
 from app.sos.state_machine import create_sos_session, record_sos_location, stop_location_sharing
 from app.api.v1.schemas import (
     AuthOut,
     CaregiverInviteIn,
     CaregiverInviteOut,
+    DeliveryOut,
     DeviceOut,
     DevicePairIn,
     LocationIn,
     LocationOut,
     LoginIn,
+    RefreshIn,
     RegisterIn,
     SOSCreateIn,
     SOSCreateOut,
@@ -37,6 +43,20 @@ from app.api.v1.schemas import (
 )
 
 router = APIRouter()
+device_event_adapter = DeviceEventAdapter()
+
+
+def _issue_refresh_token(db: Session, user_id: str) -> str:
+    raw = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    db.add(
+        RefreshToken(
+            user_id=user_id,
+            token_hash=token_hash,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=30),
+        )
+    )
+    return raw
 
 
 @router.get("/health", tags=["health"])
@@ -72,6 +92,7 @@ def register(payload: RegisterIn, request: Request, db: Session = Depends(get_db
         action="USER_REGISTERED",
         metadata={"role": user.role},
     )
+    refresh_raw = _issue_refresh_token(db, user.id)
     db.commit()
     db.refresh(user)
 
@@ -83,7 +104,7 @@ def register(payload: RegisterIn, request: Request, db: Session = Depends(get_db
         secret_key=settings.auth_secret_key,
         expires_minutes=settings.access_token_expire_minutes,
     )
-    return AuthOut(token=token, user=UserOut.model_validate(user))
+    return AuthOut(token=token, refresh_token=refresh_raw, user=UserOut.model_validate(user))
 
 
 @router.post("/auth/login", response_model=AuthOut, tags=["auth"])
@@ -108,6 +129,7 @@ def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not active.")
 
     record_audit_event(db, actor_user_id=user.id, entity_type="user", entity_id=user.id, action="USER_LOGGED_IN")
+    refresh_raw = _issue_refresh_token(db, user.id)
     db.commit()
 
     settings = get_settings()
@@ -118,7 +140,51 @@ def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
         secret_key=settings.auth_secret_key,
         expires_minutes=settings.access_token_expire_minutes,
     )
-    return AuthOut(token=token, user=UserOut.model_validate(user))
+    return AuthOut(token=token, refresh_token=refresh_raw, user=UserOut.model_validate(user))
+
+
+@router.post("/auth/refresh", response_model=AuthOut, tags=["auth"])
+def refresh_session(payload: RefreshIn, request: Request, db: Session = Depends(get_db)):
+    client_ip = request.client.host if request.client else "unknown"
+    if not auth_rate_limiter.allow(f"refresh:{client_ip}"):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many refresh attempts.")
+    token_hash = hashlib.sha256(payload.refresh_token.encode("utf-8")).hexdigest()
+    rt = db.query(RefreshToken).filter(RefreshToken.token_hash == token_hash).first()
+    if not rt or rt.revoked_at is not None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or revoked refresh token.")
+    exp = rt.expires_at if rt.expires_at.tzinfo else rt.expires_at.replace(tzinfo=timezone.utc)
+    if exp < datetime.now(timezone.utc):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token expired.")
+    user = db.get(User, rt.user_id)
+    if not user or user.account_status != "active":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not active.")
+
+    # Rotate refresh token
+    rt.revoked_at = datetime.now(timezone.utc)
+    new_refresh = _issue_refresh_token(db, user.id)
+    record_audit_event(db, actor_user_id=user.id, entity_type="auth", entity_id=rt.id, action="AUTH_TOKEN_REFRESHED")
+    db.commit()
+
+    settings = get_settings()
+    access = create_access_token(
+        subject=user.id,
+        email=user.email,
+        role=user.role,
+        secret_key=settings.auth_secret_key,
+        expires_minutes=settings.access_token_expire_minutes,
+    )
+    return AuthOut(token=access, refresh_token=new_refresh, user=UserOut.model_validate(user))
+
+
+@router.post("/auth/logout", tags=["auth"])
+def logout(payload: RefreshIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    token_hash = hashlib.sha256(payload.refresh_token.encode("utf-8")).hexdigest()
+    rt = db.query(RefreshToken).filter(RefreshToken.token_hash == token_hash, RefreshToken.user_id == current_user.id).first()
+    if rt and rt.revoked_at is None:
+        rt.revoked_at = datetime.now(timezone.utc)
+        record_audit_event(db, actor_user_id=current_user.id, entity_type="auth", entity_id=rt.id, action="AUTH_LOGOUT")
+        db.commit()
+    return {"ok": True}
 
 
 @router.get("/me", response_model=UserOut, tags=["users"])
@@ -181,11 +247,21 @@ def get_device(device_id: str, current_user: User = Depends(get_current_user), d
 
 
 @router.post("/devices/{device_id}/events", status_code=status.HTTP_501_NOT_IMPLEMENTED, tags=["devices"])
-def ingest_device_event_stub(device_id: str, current_user: User = Depends(get_current_user)):
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Blocked: Hardware device event ingestion requires frozen Developer A BLE/device event contract.",
-    )
+def ingest_device_event_stub(device_id: str, request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not auth_rate_limiter.allow(f"events:{current_user.id}"):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many device event requests.")
+    try:
+        device_event_adapter.ingest_event(device_id=device_id, payload={})
+    except ContractNotFrozenError as exc:
+        record_audit_event(
+            db,
+            actor_user_id=current_user.id,
+            entity_type="device",
+            entity_id=device_id,
+            action="DEVICE_EVENT_CONTRACT_BLOCKED",
+        )
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=str(exc))
 
 
 @router.post("/caregivers/invitations", response_model=CaregiverInviteOut, status_code=status.HTTP_201_CREATED, tags=["caregivers"])
@@ -309,6 +385,8 @@ def list_caregivers(current_user: User = Depends(get_current_user), db: Session 
 
 @router.post("/sos", response_model=SOSCreateOut, status_code=status.HTTP_201_CREATED, tags=["sos"])
 def create_sos(payload: SOSCreateIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not auth_rate_limiter.allow(f"sos:{current_user.id}"):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many SOS requests.")
     if payload.device_id:
         device = db.get(Device, payload.device_id)
         if not device or device.owner_user_id != current_user.id:
@@ -435,6 +513,22 @@ def stop_sos_sharing(session_id: str, current_user: User = Depends(get_current_u
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
     already_stopped, updated = stop_location_sharing(db, session=session, actor_user_id=current_user.id)
     return SOSStopOut(already_stopped=already_stopped, session=SOSSessionOut.model_validate(updated))
+
+
+@router.get("/sos/{session_id}/deliveries", response_model=list[DeliveryOut], tags=["sos"])
+def list_session_deliveries(session_id: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    session = db.get(SOSSession, session_id)
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="SOS session not found.")
+    if not is_authorized_for_user(db, target_user_id=session.user_id, actor_user_id=current_user.id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
+    rows = (
+        db.query(NotificationDelivery)
+        .filter(NotificationDelivery.session_id == session_id)
+        .order_by(NotificationDelivery.created_at.desc())
+        .all()
+    )
+    return [DeliveryOut.model_validate(r) for r in rows]
 
 
 @router.get("/audit", tags=["audit"])

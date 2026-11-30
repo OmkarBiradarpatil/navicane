@@ -3,7 +3,14 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 from app.audit.service import record_audit_event
 from app.core.config import get_settings
-from app.db.models import LocationRecord, SOSSession, ScheduledJobRecord
+from app.db.models import (
+    CaregiverRelationship,
+    LocationRecord,
+    NotificationDelivery,
+    SOSSession,
+    SOSSessionTransition,
+    ScheduledJobRecord,
+)
 
 
 def classify_location(
@@ -89,11 +96,40 @@ def create_sos_session(
         ScheduledJobRecord(
             session_id=session.id,
             job_type="LOCATION_UPDATE",
+            idempotency_key=f"{session.id}:update:{next_update_at.isoformat()}",
             run_at=next_update_at,
             status="PENDING",
             attempts=0,
         )
     )
+
+    db.add(
+        SOSSessionTransition(
+            session_id=session.id,
+            from_status="STARTING",
+            to_status=emergency_status,
+            actor_user_id=user_id,
+            reason="initial_sos_creation",
+        )
+    )
+
+    active_caregivers = (
+        db.query(CaregiverRelationship)
+        .filter(CaregiverRelationship.user_id == user_id, CaregiverRelationship.status == "active")
+        .all()
+    )
+    for rel in active_caregivers:
+        db.add(
+            NotificationDelivery(
+                session_id=session.id,
+                caregiver_user_id=rel.caregiver_user_id,
+                channel="telegram",
+                message_type="SOS_INITIAL",
+                idempotency_key=f"{session.id}:initial:{rel.caregiver_user_id}",
+                status="PENDING",
+                attempt_count=0,
+            )
+        )
 
     record_audit_event(
         db,
@@ -142,9 +178,20 @@ def record_sos_location(
         source=source,
         freshness=freshness,
     )
+    prev_status = session.emergency_status
     db.add(record)
     session.location_availability = availability
     session.emergency_status = "ACTIVE" if freshness == "FRESH" else "ACTIVE_WITH_DEGRADED_LOCATION"
+    if prev_status != session.emergency_status:
+        db.add(
+            SOSSessionTransition(
+                session_id=session.id,
+                from_status=prev_status,
+                to_status=session.emergency_status,
+                actor_user_id=actor_user_id,
+                reason=f"location_{freshness.lower()}",
+            )
+        )
 
     record_audit_event(
         db,
@@ -172,8 +219,18 @@ def stop_location_sharing(db: Session, *, session: SOSSession, actor_user_id: st
 
     (
         db.query(ScheduledJobRecord)
-        .filter(ScheduledJobRecord.session_id == session.id, ScheduledJobRecord.status == "PENDING")
-        .update({"status": "CANCELLED", "updated_at": now}, synchronize_session=False)
+        .filter(ScheduledJobRecord.session_id == session.id, ScheduledJobRecord.status.in_(["PENDING", "RUNNING"]))
+        .update({"status": "CANCELLED", "locked_by": None, "locked_until": None, "updated_at": now}, synchronize_session=False)
+    )
+
+    db.add(
+        SOSSessionTransition(
+            session_id=session.id,
+            from_status="ACTIVE",
+            to_status="SHARING_STOPPED",
+            actor_user_id=actor_user_id,
+            reason="authorized_stop_sharing",
+        )
     )
 
     record_audit_event(

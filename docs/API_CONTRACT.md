@@ -25,6 +25,7 @@
 | `GET` | `/api/v1/sos/active` | Bearer | **Verified** | List active sessions for owner or linked caregiver |
 | `GET` | `/api/v1/sos/{id}` | Bearer | **Verified** | Get session (owner or active linked caregiver; `403` otherwise) |
 | `POST` | `/api/v1/sos/{id}/locations` | Bearer | **Verified** | Record location & update freshness (`409` if sharing stopped) |
-| `POST` | `/api/v1/sos/{id}/stop` | Bearer | **Verified** | Atomic, idempotent stop; cancels pending `scheduled_jobs` |
+| `POST` | `/api/v1/sos/{id}/stop` | Bearer | **Verified** | Atomic, idempotent stop; cancels pending/running `scheduled_jobs` |
 | `GET` | `/api/v1/sos/{id}/locations` | Bearer | **Verified** | List recorded locations for authorized user/caregiver |
+| `GET` | `/api/v1/sos/{id}/deliveries` | Bearer | **Verified** | List persisted `NotificationDelivery` records for authorized user/caregiver |
 | `GET` | `/api/v1/audit` | Bearer | **Verified** | List audit events for authenticated actor |

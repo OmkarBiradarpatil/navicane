@@ -1,12 +1,15 @@
 from collections import defaultdict, deque
+import logging
 from threading import Lock
 import time
 
+logger = logging.getLogger("navicane.ratelimit")
+
 
 class SlidingWindowRateLimiter:
-    """In-memory sliding-window rate limiter for single-process auth endpoints."""
+    """In-memory sliding-window rate limiter (fallback when Redis is unavailable)."""
 
-    def __init__(self, max_requests: int = 20, window_seconds: int = 60) -> None:
+    def __init__(self, max_requests: int = 30, window_seconds: int = 60) -> None:
         self.max_requests = max_requests
         self.window_seconds = window_seconds
         self._hits: dict[str, deque[float]] = defaultdict(deque)
@@ -29,4 +32,42 @@ class SlidingWindowRateLimiter:
             self._hits.clear()
 
 
-auth_rate_limiter = SlidingWindowRateLimiter(max_requests=30, window_seconds=60)
+class RedisBackedRateLimiter:
+    """
+    Uses Redis INCR + EXPIRE when Redis is reachable; safely falls back to
+    in-memory SlidingWindowRateLimiter when Redis is unavailable (documented
+    single-process fallback).
+    """
+
+    def __init__(self, redis_url: str | None = None, max_requests: int = 30, window_seconds: int = 60) -> None:
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self._fallback = SlidingWindowRateLimiter(max_requests=max_requests, window_seconds=window_seconds)
+        self._redis = None
+        self._warned = False
+        if redis_url:
+            try:
+                import redis
+                self._redis = redis.Redis.from_url(redis_url, socket_connect_timeout=0.5, socket_timeout=0.5)
+            except Exception:
+                self._redis = None
+
+    def allow(self, key: str) -> bool:
+        if self._redis is not None:
+            try:
+                rkey = f"navicane:rl:{key}"
+                count = self._redis.incr(rkey)
+                if count == 1:
+                    self._redis.expire(rkey, self.window_seconds)
+                return int(count) <= self.max_requests
+            except Exception:
+                if not self._warned:
+                    logger.warning("Redis unavailable for rate limiting; using in-process fallback")
+                    self._warned = True
+        return self._fallback.allow(key)
+
+    def reset(self) -> None:
+        self._fallback.reset()
+
+
+auth_rate_limiter = RedisBackedRateLimiter(max_requests=30, window_seconds=60)
