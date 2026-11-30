@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { Activity, Bluetooth, BluetoothOff, AlertTriangle, CheckCircle2, Radio, RefreshCw, ArrowLeft } from 'lucide-react'
-import { useRouter } from '../../app/router.jsx'
-import { TabBar } from '../../components/ui/ui.jsx'
+import { Activity, Bluetooth, BluetoothOff, AlertTriangle, CheckCircle2, Radio, RefreshCw } from 'lucide-react'
+import { TabBar, BackButton } from '../../components/ui/ui.jsx'
 import { bleSupported, connectNavicaneTelemetry } from '../../devices/ble/ble.js'
 import { createMockTelemetryController, DEFAULT_MOCK_CHANNELS } from '../../devices/ble/mockTelemetry.js'
 
@@ -59,7 +58,6 @@ function RollingChart({ history, channel }) {
 }
 
 export default function SensorMonitor() {
-  const { back } = useRouter()
   const [mode, setMode] = useState('ble')
   const [connState, setConnState] = useState('disconnected')
   const [deviceName, setDeviceName] = useState('Not connected')
@@ -173,14 +171,7 @@ export default function SensorMonitor() {
       <div className="screen" style={{ paddingBottom: 88, background: 'var(--bg)', color: 'var(--text)', minHeight: '100vh', fontFamily: 'inherit' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <button
-              type="button"
-              onClick={back}
-              aria-label="Back"
-              style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, padding: 8, color: 'var(--text)', cursor: 'pointer', display: 'inline-flex' }}
-            >
-              <ArrowLeft size={18} />
-            </button>
+            <BackButton fallback="/home" />
             <h1 style={{ fontSize: 18, fontWeight: 800, margin: 0 }}>Sensor Monitoring</h1>
           </div>
           <Activity size={18} color="var(--lime)" />

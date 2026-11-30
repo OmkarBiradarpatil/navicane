@@ -30,6 +30,7 @@ import SensorMonitor from '../features/sensors/SensorMonitor.jsx'
 import EnvironmentAwareness from '../features/environment/EnvironmentAwareness.jsx'
 import AlertCenter from '../features/alerts/AlertCenter.jsx'
 import VirtualDeviceLab from '../features/virtual-lab/VirtualDeviceLab.jsx'
+import { BackButton } from '../components/ui/ui.jsx'
 
 export default function App() {
   const { path, params, navigate } = useRouter()
@@ -47,7 +48,15 @@ export default function App() {
     parseOAuthCallback().then((session) => {
       if (session) {
         setAuth({ token: session.token, user: session.user })
-        navigate(session.user.role === 'caregiver' ? '/caregiver' : '/home')
+        let target = session.user.role === 'caregiver' ? '/caregiver' : '/home'
+        try {
+          const saved = sessionStorage.getItem('navicane.returnTo')
+          if (saved) {
+            sessionStorage.removeItem('navicane.returnTo')
+            target = saved
+          }
+        } catch {}
+        navigate(target)
       }
     }).catch(() => {})
   }, [setAuth, navigate])
@@ -96,7 +105,23 @@ export default function App() {
     case '/environment': screen = <EnvironmentAwareness />; break
     case '/alerts': screen = <AlertCenter />; break
     case '/virtual-device-lab': screen = <VirtualDeviceLab />; break
-    default: screen = <Home />
+    default:
+      screen = (
+        <div className="screen" style={{ paddingTop: 24 }}>
+          <div style={{ marginBottom: 16 }}>
+            <BackButton fallback="/home" />
+          </div>
+          <div className="card">
+            <h1 style={{ fontSize: 18, fontWeight: 800, marginTop: 0, marginBottom: 8 }}>Page Not Found</h1>
+            <p style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 14 }}>
+              The route <code>{path}</code> does not exist. Use Back or return to the Home dashboard.
+            </p>
+            <button type="button" className="btn btn-primary" onClick={() => navigate('/home')}>
+              Back to Home
+            </button>
+          </div>
+        </div>
+      )
   }
 
   return <div className="app">{screen}</div>

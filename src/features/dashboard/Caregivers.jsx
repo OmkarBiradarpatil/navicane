@@ -102,7 +102,7 @@ export default function Caregivers() {
 
   return (
     <>
-      <AppHeader title="Caregivers & Telegram" showBack={false} />
+      <AppHeader title="Caregivers & Telegram" backTo="/dashboard" />
       <DashboardNav active="caregivers" />
       <div className="screen" style={{ paddingTop: 12 }}>
         <p className="lead">

@@ -20,7 +20,7 @@ export default function Trigger() {
 
   return (
     <>
-      <AppHeader title="Trigger" showBack={false} />
+      <AppHeader title="Trigger" backTo="/home" />
       <div className="screen" style={{ paddingTop: 4 }}>
         <p className="lead">Choose how you start an emergency alert.</p>
         <div className="stack">

@@ -48,7 +48,7 @@ export default function Devices() {
 
   return (
     <>
-      <AppHeader title="My Stick & Devices" showBack={false} />
+      <AppHeader title="My Stick & Devices" backTo="/dashboard" />
       <DashboardNav active="devices" />
       <div className="screen" style={{ paddingTop: 12 }}>
         <p className="lead">Registered smart canes owned by your account. Telemetry is shown only when reported by the backend.</p>

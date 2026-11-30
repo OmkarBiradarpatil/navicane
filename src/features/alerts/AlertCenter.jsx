@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { ArrowLeft, Bell, Volume2, Vibrate, Lightbulb, Radio, Activity, Sliders, ChevronRight } from 'lucide-react'
+import { Bell, Volume2, Vibrate, Lightbulb, Radio, Activity, Sliders, ChevronRight } from 'lucide-react'
 import { useRouter } from '../../app/router.jsx'
-import { TabBar } from '../../components/ui/ui.jsx'
+import { TabBar, BackButton } from '../../components/ui/ui.jsx'
 
 const ALERT_SCENARIOS = [
   { id: 'normal', label: 'Normal (No Active Alert)', desc: 'All monitored channels within normal bounds.', category: 'NORMAL', priority: 6, source: 'ENVIRONMENT_ENGINE', lifecycle: 'IDLE', ack: 'N/A', bz: 'OFF', vib: 'OFF', led: 'READY' },
@@ -20,7 +20,7 @@ function priorityColor(prio) {
 }
 
 export default function AlertCenter() {
-  const { back, navigate } = useRouter()
+  const { navigate } = useRouter()
   const [simEnabled, setSimEnabled] = useState(false)
   const [idx, setIdx] = useState(0)
   const [history, setHistory] = useState([])
@@ -46,14 +46,7 @@ export default function AlertCenter() {
       <div className="screen" style={{ paddingBottom: 88, background: 'var(--bg)', color: 'var(--text)', minHeight: '100vh', fontFamily: 'inherit' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <button
-              type="button"
-              onClick={back}
-              aria-label="Back"
-              style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, padding: 8, color: 'var(--text)', cursor: 'pointer', display: 'inline-flex' }}
-            >
-              <ArrowLeft size={18} />
-            </button>
+            <BackButton fallback="/home" />
             <h1 style={{ fontSize: 18, fontWeight: 800, margin: 0 }}>Feedback & Alerts</h1>
           </div>
           <Bell size={18} color="var(--lime)" />

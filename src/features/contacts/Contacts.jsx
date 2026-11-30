@@ -10,7 +10,7 @@ export default function Contacts() {
 
   return (
     <>
-      <AppHeader title="Contacts" showBack={false} />
+      <AppHeader title="Contacts" backTo="/home" />
       <div className="screen" style={{ paddingTop: 4 }}>
         <p className="lead">People who receive your alert when you trigger an SOS.</p>
 

@@ -19,7 +19,7 @@ export default function HistoryScreen() {
 
   return (
     <>
-      <AppHeader title="History" showBack={false} />
+      <AppHeader title="History" backTo="/home" />
       <div className="screen" style={{ paddingTop: 4 }}>
         <p className="lead">A record of your alerts and system tests.</p>
 

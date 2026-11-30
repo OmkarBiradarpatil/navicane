@@ -27,7 +27,7 @@ export default function Deliveries() {
     <>
       <AppHeader
         title="Notification Deliveries"
-        showBack={false}
+        backTo="/dashboard"
         right={
           <button type="button" className="icon-btn" aria-label="Refresh deliveries" onClick={load}>
             <RefreshCw size={18} />
