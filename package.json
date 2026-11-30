@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "preview:screenshots": "vite build && node scripts/screenshots.mjs",
-    "test:relay": "node tests/integration/verify-relay.mjs"
+    "test:relay": "node tests/integration/verify-relay.mjs",
+    "test:phase6": "node --test tests/unit/phase6-backend.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.454.0",

@@ -14,6 +14,7 @@ vite.config.js.timestamp-*
 .env.production
 relay/.env
 relay/.auth-users.json
+backend/.navicane.db*
 
 # draft manuscript (keep private until published)
 paper/*.docx
