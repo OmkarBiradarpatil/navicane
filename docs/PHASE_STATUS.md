@@ -1,8 +1,8 @@
 # NAVICANE Phase Status & Gate Progress
 
 **Specification Version:** 1.1  
-**Last Updated:** Phase 1.1 Hardware & Engineering Contract Validation  
-**Overall Status:** Phase 1.1 Complete; Phase 2 BLOCKED pending physical hardware confirmation
+**Last Updated:** Phase 2A Firmware HAL & Simulation Complete  
+**Overall Status:** Phase 2A Implemented (Verification Pending Hardware); Phase 2B Blocked on Physical Hardware Confirmation
 
 ---
 
@@ -12,7 +12,8 @@
 | :--- | :--- | :--- | :--- |
 | **Phase 1** | Repository Audit, Hardware Discovery & Contract Freeze | **Verified Complete** | ✅ Contracts, pin map, BLE/API schemas, and state machines frozen in `docs/`. |
 | **Phase 1.1** | Hardware & Engineering Contract Validation | **Audited Complete** | ✅ Electrical safety, strapping pins, LDO brownout, and voltage compatibility audited. |
-| **Phase 2** | ESP32 Sensor Acquisition & Hardware Abstraction | **BLOCKED** | Blocked until hardware team confirms physical sensor models, board variant, and pinout wiring. |
+| **Phase 2A** | Hardware-Independent Firmware HAL, Filtering & Unit Tests | **Implemented — verification pending** | ✅ PlatformIO project, HAL interfaces, `MockSensor`, `SensorValidator`, `MedianFilter<3>`, `SensorManager`, and 3/3 C++ unit tests passed. |
+| **Phase 2B** | Physical ESP32 Sensor Drivers & Bench Verification | **BLOCKED** | Blocked until hardware team confirms physical sensor models, board variant, ULDO regulator, and pinout wiring. |
 | **Phase 3** | Obstacle Detection, Wall Awareness & Decision Engine | **Pending Phase 2** | Blocked on Phase 2 sensor HAL. |
 | **Phase 4** | Local Alert, Button & Feedback Integration | **Pending Phase 3** | Blocked on Phase 3 decision states. |
 | **Phase 5** | BLE Integration & Companion Mobile Apps | **Pending Phase 4** | Web BLE prototype exists; native mobile pending firmware BLE. |
