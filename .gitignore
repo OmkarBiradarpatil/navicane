@@ -14,6 +14,12 @@ vite.config.js.timestamp-*
 .env.production
 relay/.env
 relay/.auth-users.json
+backend/.navicane.db*
+backend/.env
+backend/.venv/
+**/__pycache__/
+.pytest_cache/
+*.pyc
 
 # draft manuscript (keep private until published)
 paper/*.docx

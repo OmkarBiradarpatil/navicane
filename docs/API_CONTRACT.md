@@ -1,109 +1,67 @@
-# NAVICANE Backend API Contract Specification
+# NAVICANE — Unified API & Integration Contract Specification
 
-**Specification Version:** 1.1  
-**Phase:** 1 (Contract Freeze)  
-**Status:** Approved Engineering Baseline
+**Specification:** `NAVICANE_Unified_Implementation_Plan_v1.1.md` §8.5 & §8.8  
+**OpenAPI Spec:** `backend/openapi.json` (served at `GET /api/v1/openapi.json`)  
+**Implementation:** `backend/app/api/v1/router.py` (FastAPI)  
+**Edge / BLE Specification:** `docs/BLE_PROTOCOL.md` (ESP32 GATT Services)
 
 ---
 
-## 1. Authentication & Security Headers
+## Part 1: Production FastAPI Backend API Surface (`/api/v1/*`)
 
-All requests to protected endpoints must supply a Bearer JWT:
+All protected endpoints require HTTP Bearer authentication:
 ```http
 Authorization: Bearer <access_token>
 Content-Type: application/json
 ```
 
+### Verified Endpoints
+
+| Method | Path | Auth | Status | Purpose |
+|---|---|---|---|---|
+| `GET` | `/api/v1/health` | Public | **Verified** | DB health, API version & rate limiter mode |
+| `GET` | `/api/v1/openapi.json` | Public | **Verified** | OpenAPI 3.1 JSON specification |
+| `POST` | `/api/v1/auth/register` | Public | **Verified** | Register `user` or `caregiver` account (`email`, `password`, `full_name`, `role`) |
+| `POST` | `/api/v1/auth/login` | Public | **Verified** | Authenticate & issue access + refresh tokens |
+| `POST` | `/api/v1/auth/refresh` | Public | **Verified** | Atomic refresh-token rotation |
+| `POST` | `/api/v1/auth/logout` | Bearer | **Verified** | Revoke refresh tokens for session |
+| `GET` | `/api/v1/me` | Bearer | **Verified** | Return authenticated user profile |
+| `POST` | `/api/v1/devices/pair` | Bearer | **Verified** | Register device identifier to owner (`device_identifier`, `label`) |
+| `GET` | `/api/v1/devices` | Bearer | **Verified** | List owner's paired devices |
+| `GET` | `/api/v1/devices/{device_id}` | Bearer | **Verified** | Get device details (owner-only; `403` IDOR check) |
+| `POST` | `/api/v1/devices/{device_id}/events` | Bearer | **Phase 9 Integration** | Hardware/Edge telemetry event ingestion (`SENSOR_TELEMETRY`, `ENVIRONMENT_STATE`, etc.) |
+| `POST` | `/api/v1/caregivers/invitations` | Bearer | **Verified** | Invite caregiver by email |
+| `GET` | `/api/v1/caregivers/invitations/pending` | Bearer | **Verified** | List pending invitations for current user or caregiver |
+| `POST` | `/api/v1/caregivers/invitations/{invitation_id}/accept` | Bearer | **Verified** | Accept invitation (email-matched) |
+| `POST` | `/api/v1/caregivers/{relationship_id}/revoke` | Bearer | **Verified** | Revoke active caregiver relationship & linked Telegram state |
+| `GET` | `/api/v1/caregivers` | Bearer | **Verified** | List active linked caregivers |
+| `POST` | `/api/v1/sos` | Bearer | **Verified** | Create idempotent SOS session & enqueue initial deliveries + 10-min job |
+| `GET` | `/api/v1/sos/history` | Bearer | **Verified** | List SOS sessions owned by or shared with the caller |
+| `GET` | `/api/v1/sos/active` | Bearer | **Verified** | List active sessions for owner or linked caregiver |
+| `GET` | `/api/v1/sos/{session_id}` | Bearer | **Verified** | Get session (owner or active linked caregiver; `403` otherwise) |
+| `POST` | `/api/v1/sos/{session_id}/locations` | Bearer | **Verified** | Record location & update freshness (`409` if sharing stopped) |
+| `GET` | `/api/v1/sos/{session_id}/locations` | Bearer | **Verified** | Paginated (`limit`, `offset`) recorded locations for authorized user/caregiver |
+| `POST` | `/api/v1/sos/{session_id}/stop` | Bearer | **Verified** | Atomic, idempotent stop; cancels pending/running `scheduled_jobs` |
+| `GET` | `/api/v1/sos/{session_id}/deliveries` | Bearer | **Verified** | List `NotificationDelivery` records for authorized user/caregiver |
+| `GET` | `/api/v1/deliveries` | Bearer | **Verified** | List paginated (`limit`, `offset`) deliveries across authorized sessions |
+| `POST` | `/api/v1/telegram/link` | Bearer | **Verified** | Issue single-use hashed Telegram linking token + deep link |
+| `GET` | `/api/v1/telegram/status` | Bearer | **Verified** | Return caregiver Telegram link status & pending token expiry |
+| `POST` | `/api/v1/telegram/unlink/{relationship_id}` | Bearer | **Verified** | Unlink active Telegram chat for relationship (owner or linked caregiver) |
+| `POST` | `/api/v1/telegram/webhook` | Secret Header | **Verified** | Telegram webhook validated by `X-Telegram-Bot-Api-Secret-Token` (`hmac.compare_digest`) |
+| `GET` | `/api/v1/dashboard/summary` | Bearer | **Verified** | Aggregated account, device, caregiver, active SOS & Telegram summary |
+| `GET` | `/api/v1/audit` | Bearer | **Verified** | List audit events for authenticated actor |
+
 ---
 
-## 2. Core API Surface (`/api/v1`)
+## Part 2: Mobile Client Adaptation Layer & Edge Contract Mapping
 
-### 2.1 User & Device Management
+Developer A's Phase 1 conceptual contract provided early client assumptions. The production FastAPI backend enforces strict schema validation and security invariants. The table below documents the authoritative adaptation rules implemented at the mobile client boundary:
 
-#### `POST /api/v1/auth/register`
-* **Request:**
-  ```json
-  { "email": "user@example.com", "password": "SecurePassword123!", "name": "Jane Doe", "role": "user" }
-  ```
-* **Response (201 Created):**
-  ```json
-  { "ok": true, "user": { "id": "usr_9918", "email": "user@example.com", "role": "user" }, "token": "jwt_token..." }
-  ```
-
-#### `POST /api/v1/devices/pair`
-* **Request:**
-  ```json
-  { "deviceUuid": "NVCN-E4A2", "bluetoothMac": "24:6F:28:XX:XX:XX", "label": "Jane's Smart Cane" }
-  ```
-* **Response (200 OK):**
-  ```json
-  { "ok": true, "device": { "id": "dev_0102", "deviceUuid": "NVCN-E4A2", "pairedAt": "2026-11-30T10:00:00Z" } }
-  ```
-
----
-
-### 2.2 Emergency SOS Lifecycle
-
-#### `POST /api/v1/sos`
-* **Request:**
-  ```json
-  {
-    "deviceUuid": "NVCN-E4A2",
-    "eventId": "550e8400-e29b-41d4-a716-446655440000",
-    "sequence": 104,
-    "triggerType": "PHYSICAL_BUTTON",
-    "location": {
-      "latitude": 12.971598,
-      "longitude": 77.594562,
-      "accuracyMeters": 8.5,
-      "capturedAt": "2026-11-30T10:00:00Z",
-      "status": "FRESH"
-    }
-  }
-  ```
-* **Response (201 Created):**
-  ```json
-  {
-    "ok": true,
-    "sessionId": "sos_sess_7741",
-    "status": "ACTIVE",
-    "nextCadenceUpdateScheduled": "2026-11-30T10:10:00Z"
-  }
-  ```
-
-#### `POST /api/v1/sos/{sessionId}/locations`
-* **Purpose:** Scheduled 10-minute location stream or mobile GPS position updates.
-* **Request:**
-  ```json
-  {
-    "latitude": 12.972100,
-    "longitude": 77.595200,
-    "accuracyMeters": 6.2,
-    "capturedAt": "2026-11-30T10:10:00Z",
-    "status": "FRESH"
-  }
-  ```
-* **Response (200 OK):**
-  ```json
-  { "ok": true, "delivered": true, "sessionActive": true }
-  ```
-
-#### `POST /api/v1/sos/{sessionId}/stop`
-* **Purpose:** Authorized termination of location sharing (via Telegram or Caregiver Web Dashboard).
-* **Request:**
-  ```json
-  {
-    "stoppedBy": "caregiver_usr_123",
-    "reason": "Caregiver arrived and confirmed safety"
-  }
-  ```
-* **Response (200 OK):**
-  ```json
-  {
-    "ok": true,
-    "sessionId": "sos_sess_7741",
-    "status": "STOPPED",
-    "stoppedAt": "2026-11-30T10:14:22Z"
-  }
-  ```
-* **Critical Requirement:** Stops the background queue immediately. No scheduled updates can be dispatched once committed to the database.
+| Feature Area | Developer A Conceptual Wire Field | Developer B Production FastAPI Field | Adaptation & Security Enforcement |
+| :--- | :--- | :--- | :--- |
+| **User Registration** | `name` | `full_name` | Mobile client maps name input to `full_name`. |
+| **Device Pairing** | `deviceUuid`, `bluetoothMac` | `device_identifier` | Backend pairs cane hardware identifier (`device_identifier`). |
+| **Emergency Trigger** | `eventId` | `idempotency_key` | Dedupes identical physical BLE SOS events across network retries. |
+| **Trigger Source** | `triggerType: "PHYSICAL_BUTTON"` | `trigger_source: "hardware_button"` | Normalized to lower_snake_case enum. |
+| **GPS Accuracy** | `accuracyMeters` | `accuracy_meters` | Serialized as float in meters. |
+| **Stop Authorization** | `stoppedBy: "caregiver_usr_123"` | Authenticated `current_user.id` | **Security fix:** Derived exclusively from validated JWT claims to prevent IDOR impersonation. |

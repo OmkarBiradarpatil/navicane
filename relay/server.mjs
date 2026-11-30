@@ -11,6 +11,8 @@ import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafe
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { openDatabase } from '../backend/db.js'
+import { createApiV1Handler } from '../backend/apiV1.js'
 
 const PORT = process.env.PORT || 8787
 const TOKEN = process.env.TOKEN || 'changeme'
@@ -22,6 +24,8 @@ const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11' // WebSocket magic string
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const USERS_FILE = join(__dirname, '.auth-users.json')
 const resetCodes = new Map() // email -> { code, expiresAt }
+const db = openDatabase(process.env.NAVICANE_DB_PATH || undefined)
+const handleApiV1 = createApiV1Handler({ db, authSecret: AUTH_SECRET, readBody })
 
 function loadUsers() {
   try {
@@ -128,6 +132,10 @@ const server = createServer(async (req, res) => {
       'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     })
     return res.end()
+  }
+
+  if (req.url.startsWith('/api/v1/')) {
+    return handleApiV1(req, res)
   }
 
   if (req.url.startsWith('/health')) return send(res, 200, { ok: true, email: !!RESEND_API_KEY })

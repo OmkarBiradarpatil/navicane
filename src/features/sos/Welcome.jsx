@@ -55,7 +55,7 @@ export default function Welcome() {
     setLoading(true)
     try {
       const session = await signIn({ email: trimmedEmail, password, role })
-      setAuth({ token: session.token, user: session.user })
+      setAuth({ token: session.token, refresh_token: session.refresh_token || '', user: session.user })
       if (session.user.role === 'caregiver') {
         navigate('/caregiver')
       } else {
