@@ -1,0 +1,910 @@
+import hashlib
+import hmac
+import secrets
+from datetime import datetime, timedelta, timezone
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from sqlalchemy.orm import Session
+
+from app.audit.service import record_audit_event
+from app.auth.deps import get_current_user, is_authorized_for_user
+from app.core.config import get_settings
+from app.core.rate_limit import auth_rate_limiter
+from app.core.security import create_access_token, hash_password, verify_password
+from app.db.models import (
+    AuditEvent,
+    CaregiverInvitation,
+    CaregiverRelationship,
+    Device,
+    LocationRecord,
+    NotificationDelivery,
+    RefreshToken,
+    SOSSession,
+    TelegramLink,
+    TelegramLinkToken,
+    User,
+)
+from app.db.session import check_db_health, get_db
+from app.events.adapter import DeviceEventAdapter, EventValidationError, SosRoutingError
+from app.sos.state_machine import create_sos_session, record_sos_location, stop_location_sharing
+from app.telegram.dispatcher import dispatch_pending_deliveries_for_session
+from app.telegram.handlers import process_telegram_update
+from app.telegram.linking import create_linking_token, revoke_telegram_for_relationship, unlink_telegram
+from app.api.v1.schemas import (
+    AuthOut,
+    CaregiverInviteIn,
+    CaregiverInviteOut,
+    DeliveryOut,
+    DeviceEventIn,
+    DeviceEventOut,
+    DeviceOut,
+    DevicePairIn,
+    LocationIn,
+    LocationOut,
+    LoginIn,
+    RefreshIn,
+    RegisterIn,
+    SOSCreateIn,
+    SOSCreateOut,
+    SOSSessionOut,
+    SOSStopOut,
+    TelegramLinkIn,
+    TelegramLinkOut,
+    UserOut,
+)
+
+router = APIRouter()
+device_event_adapter = DeviceEventAdapter()
+
+
+def _issue_refresh_token(db: Session, user_id: str) -> str:
+    raw = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    db.add(
+        RefreshToken(
+            user_id=user_id,
+            token_hash=token_hash,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=30),
+        )
+    )
+    return raw
+
+
+@router.get("/health", tags=["health"])
+def health_check(db: Session = Depends(get_db)):
+    check_db_health(db)
+    settings = get_settings()
+    return {
+        "ok": True,
+        "api_version": "v1",
+        "database": "ok",
+        "rate_limiter": auth_rate_limiter.status(),
+        "telegram_configured": bool(settings.telegram_enabled and settings.telegram_bot_token),
+        "worker_configured": bool(settings.redis_url and settings.redis_url.strip()),
+    }
+
+
+@router.post("/auth/register", response_model=AuthOut, status_code=status.HTTP_201_CREATED, tags=["auth"])
+def register(payload: RegisterIn, request: Request, db: Session = Depends(get_db)):
+    client_ip = request.client.host if request.client else "unknown"
+    if not auth_rate_limiter.allow(f"register:{client_ip}"):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many registration attempts.")
+    email = payload.email.strip().lower()
+    if "@" not in email or "." not in email.split("@")[-1]:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Valid email is required.")
+    if db.query(User).filter(User.email == email).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Account already exists.")
+
+    user = User(
+        email=email,
+        password_hash=hash_password(payload.password),
+        role=payload.role,
+        full_name=payload.full_name.strip(),
+    )
+    db.add(user)
+    db.flush()
+    record_audit_event(
+        db,
+        actor_user_id=user.id,
+        entity_type="user",
+        entity_id=user.id,
+        action="USER_REGISTERED",
+        metadata={"role": user.role},
+    )
+    refresh_raw = _issue_refresh_token(db, user.id)
+    db.commit()
+    db.refresh(user)
+
+    settings = get_settings()
+    token = create_access_token(
+        subject=user.id,
+        email=user.email,
+        role=user.role,
+        secret_key=settings.auth_secret_key,
+        expires_minutes=settings.access_token_expire_minutes,
+    )
+    return AuthOut(token=token, refresh_token=refresh_raw, user=UserOut.model_validate(user))
+
+
+@router.post("/auth/login", response_model=AuthOut, tags=["auth"])
+def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
+    client_ip = request.client.host if request.client else "unknown"
+    if not auth_rate_limiter.allow(f"login:{client_ip}"):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many login attempts.")
+    email = payload.email.strip().lower()
+    user = db.query(User).filter(User.email == email).first()
+    if not user or not verify_password(payload.password, user.password_hash):
+        record_audit_event(
+            db,
+            actor_user_id=user.id if user else None,
+            entity_type="auth",
+            entity_id=email or "unknown",
+            action="AUTH_LOGIN_FAILED",
+            metadata={"reason": "invalid_credentials"},
+        )
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
+    if user.account_status != "active":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not active.")
+
+    record_audit_event(db, actor_user_id=user.id, entity_type="user", entity_id=user.id, action="USER_LOGGED_IN")
+    refresh_raw = _issue_refresh_token(db, user.id)
+    db.commit()
+
+    settings = get_settings()
+    token = create_access_token(
+        subject=user.id,
+        email=user.email,
+        role=user.role,
+        secret_key=settings.auth_secret_key,
+        expires_minutes=settings.access_token_expire_minutes,
+    )
+    return AuthOut(token=token, refresh_token=refresh_raw, user=UserOut.model_validate(user))
+
+
+@router.post("/auth/refresh", response_model=AuthOut, tags=["auth"])
+def refresh_session(payload: RefreshIn, request: Request, db: Session = Depends(get_db)):
+    client_ip = request.client.host if request.client else "unknown"
+    if not auth_rate_limiter.allow(f"refresh:{client_ip}"):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many refresh attempts.")
+    token_hash = hashlib.sha256(payload.refresh_token.encode("utf-8")).hexdigest()
+    rt = db.query(RefreshToken).filter(RefreshToken.token_hash == token_hash).first()
+    if not rt or rt.revoked_at is not None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or revoked refresh token.")
+    exp = rt.expires_at if rt.expires_at.tzinfo else rt.expires_at.replace(tzinfo=timezone.utc)
+    if exp < datetime.now(timezone.utc):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token expired.")
+    user = db.get(User, rt.user_id)
+    if not user or user.account_status != "active":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not active.")
+
+    # Atomic rotation: only one concurrent request may consume a given refresh token
+    now = datetime.now(timezone.utc)
+    consumed = (
+        db.query(RefreshToken)
+        .filter(RefreshToken.id == rt.id, RefreshToken.revoked_at.is_(None))
+        .update({"revoked_at": now}, synchronize_session=False)
+    )
+    if consumed != 1:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token already used or revoked.")
+    new_refresh = _issue_refresh_token(db, user.id)
+    record_audit_event(db, actor_user_id=user.id, entity_type="auth", entity_id=rt.id, action="AUTH_TOKEN_REFRESHED")
+    db.commit()
+
+    settings = get_settings()
+    access = create_access_token(
+        subject=user.id,
+        email=user.email,
+        role=user.role,
+        secret_key=settings.auth_secret_key,
+        expires_minutes=settings.access_token_expire_minutes,
+    )
+    return AuthOut(token=access, refresh_token=new_refresh, user=UserOut.model_validate(user))
+
+
+@router.post("/auth/logout", tags=["auth"])
+def logout(payload: RefreshIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    token_hash = hashlib.sha256(payload.refresh_token.encode("utf-8")).hexdigest()
+    rt = db.query(RefreshToken).filter(RefreshToken.token_hash == token_hash, RefreshToken.user_id == current_user.id).first()
+    if rt and rt.revoked_at is None:
+        rt.revoked_at = datetime.now(timezone.utc)
+        record_audit_event(db, actor_user_id=current_user.id, entity_type="auth", entity_id=rt.id, action="AUTH_LOGOUT")
+        db.commit()
+    return {"ok": True}
+
+
+@router.get("/me", response_model=UserOut, tags=["users"])
+def get_me(current_user: User = Depends(get_current_user)):
+    return UserOut.model_validate(current_user)
+
+
+@router.post("/devices/pair", response_model=DeviceOut, status_code=status.HTTP_201_CREATED, tags=["devices"])
+def pair_device(payload: DevicePairIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    ident = payload.device_identifier.strip()
+    existing = db.query(Device).filter(Device.device_identifier == ident).first()
+    if existing:
+        if existing.owner_user_id != current_user.id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Device is owned by another user.")
+        return DeviceOut.model_validate(existing)
+
+    device = Device(
+        owner_user_id=current_user.id,
+        device_identifier=ident,
+        label=payload.label.strip() or "Navicane Device",
+        pairing_status="paired",
+    )
+    db.add(device)
+    db.flush()
+    record_audit_event(
+        db,
+        actor_user_id=current_user.id,
+        entity_type="device",
+        entity_id=device.id,
+        action="DEVICE_PAIRED",
+    )
+    db.commit()
+    db.refresh(device)
+    return DeviceOut.model_validate(device)
+
+
+@router.get("/devices", response_model=list[DeviceOut], tags=["devices"])
+def list_devices(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    devices = db.query(Device).filter(Device.owner_user_id == current_user.id).all()
+    return [DeviceOut.model_validate(d) for d in devices]
+
+
+@router.get("/devices/{device_id}", response_model=DeviceOut, tags=["devices"])
+def get_device(device_id: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    device = db.get(Device, device_id)
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found.")
+    if device.owner_user_id != current_user.id:
+        record_audit_event(
+            db,
+            actor_user_id=current_user.id,
+            entity_type="device",
+            entity_id=device_id,
+            action="AUTHZ_DENIED",
+            metadata={"endpoint": "GET /api/v1/devices/{device_id}"},
+        )
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
+    return DeviceOut.model_validate(device)
+
+
+@router.post("/devices/{device_id}/events", response_model=DeviceEventOut, status_code=status.HTTP_200_OK, tags=["devices"])
+def ingest_device_event(
+    device_id: str,
+    payload: DeviceEventIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not auth_rate_limiter.allow(f"events:{current_user.id}"):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many device event requests.")
+
+    device = db.get(Device, device_id)
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found.")
+    if device.owner_user_id != current_user.id:
+        record_audit_event(
+            db,
+            actor_user_id=current_user.id,
+            entity_type="device",
+            entity_id=device_id,
+            action="AUTHZ_DENIED",
+            metadata={"endpoint": "POST /api/v1/devices/{device_id}/events"},
+        )
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
+
+    try:
+        raw_dict = payload.model_dump(exclude_none=True)
+        result = device_event_adapter.ingest_event(device_id=device_id, payload=raw_dict)
+    except SosRoutingError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except EventValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+
+    device.last_seen_at = datetime.now(timezone.utc)
+    record_audit_event(
+        db,
+        actor_user_id=current_user.id,
+        entity_type="device",
+        entity_id=device_id,
+        action="DEVICE_EVENT_INGESTED",
+        metadata={
+            "event_type": result["event_type"],
+            "seq": result["seq"],
+            "duplicate": result["duplicate"],
+        },
+    )
+    db.commit()
+    return DeviceEventOut(
+        ok=result["ok"],
+        device_id=result["device_id"],
+        event_type=result["event_type"],
+        seq=result["seq"],
+        duplicate=result["duplicate"],
+        message=result["message"],
+    )
+
+
+@router.post("/caregivers/invitations", response_model=CaregiverInviteOut, status_code=status.HTTP_201_CREATED, tags=["caregivers"])
+def invite_caregiver(payload: CaregiverInviteIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    cg_email = payload.caregiver_email.strip().lower()
+    if "@" not in cg_email:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Valid caregiver_email is required.")
+
+    inv = CaregiverInvitation(
+        user_id=current_user.id,
+        caregiver_email=cg_email,
+        invite_code=secrets.token_hex(4).upper(),
+        status="pending",
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+    )
+    db.add(inv)
+    db.flush()
+    record_audit_event(
+        db,
+        actor_user_id=current_user.id,
+        entity_type="caregiver_invitation",
+        entity_id=inv.id,
+        action="CAREGIVER_INVITED",
+    )
+    db.commit()
+    db.refresh(inv)
+    return CaregiverInviteOut.model_validate(inv)
+
+
+@router.post("/caregivers/invitations/{invitation_id}/accept", tags=["caregivers"])
+def accept_invitation(invitation_id: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    inv = db.get(CaregiverInvitation, invitation_id)
+    if not inv:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation not found.")
+    if inv.caregiver_email != current_user.email:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invitation belongs to another email.")
+    exp = inv.expires_at if inv.expires_at.tzinfo else inv.expires_at.replace(tzinfo=timezone.utc)
+    if inv.status != "pending" or exp < datetime.now(timezone.utc):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Invitation is no longer valid.")
+
+    now = datetime.now(timezone.utc)
+    inv.status = "accepted"
+    rel = (
+        db.query(CaregiverRelationship)
+        .filter(CaregiverRelationship.user_id == inv.user_id, CaregiverRelationship.caregiver_user_id == current_user.id)
+        .first()
+    )
+    if rel:
+        rel.status = "active"
+        rel.invited_at = inv.created_at
+        rel.accepted_at = now
+        rel.revoked_at = None
+    else:
+        db.add(
+            CaregiverRelationship(
+                user_id=inv.user_id,
+                caregiver_user_id=current_user.id,
+                status="active",
+                invited_at=inv.created_at,
+                accepted_at=now,
+            )
+        )
+
+    record_audit_event(
+        db,
+        actor_user_id=current_user.id,
+        entity_type="caregiver_relationship",
+        entity_id=inv.id,
+        action="CAREGIVER_LINKED",
+    )
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/caregivers/{relationship_id}/revoke", tags=["caregivers"])
+def revoke_caregiver(relationship_id: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rel = db.get(CaregiverRelationship, relationship_id)
+    if not rel:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Caregiver relationship not found.")
+    if current_user.id not in (rel.user_id, rel.caregiver_user_id):
+        record_audit_event(
+            db,
+            actor_user_id=current_user.id,
+            entity_type="caregiver_relationship",
+            entity_id=relationship_id,
+            action="AUTHZ_DENIED",
+            metadata={"endpoint": "POST /api/v1/caregivers/{relationship_id}/revoke"},
+        )
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
+
+    if rel.status != "revoked":
+        rel.status = "revoked"
+        rel.revoked_at = datetime.now(timezone.utc)
+        revoke_telegram_for_relationship(db, relationship_id=rel.id)
+        record_audit_event(
+            db,
+            actor_user_id=current_user.id,
+            entity_type="caregiver_relationship",
+            entity_id=rel.id,
+            action="CAREGIVER_REVOKED",
+        )
+        db.commit()
+    return {"ok": True, "status": rel.status}
+
+
+@router.get("/caregivers/invitations/pending", tags=["caregivers"])
+def list_pending_invitations(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    now = datetime.now(timezone.utc)
+    sent = (
+        db.query(CaregiverInvitation)
+        .filter(CaregiverInvitation.user_id == current_user.id, CaregiverInvitation.status == "pending")
+        .order_by(CaregiverInvitation.created_at.desc())
+        .all()
+    )
+    received = (
+        db.query(CaregiverInvitation, User)
+        .join(User, User.id == CaregiverInvitation.user_id)
+        .filter(
+            CaregiverInvitation.caregiver_email == current_user.email,
+            CaregiverInvitation.status == "pending",
+        )
+        .order_by(CaregiverInvitation.created_at.desc())
+        .all()
+    )
+    return {
+        "sent": [
+            {
+                "id": i.id,
+                "caregiver_email": i.caregiver_email,
+                "status": "expired" if (i.expires_at if i.expires_at.tzinfo else i.expires_at.replace(tzinfo=timezone.utc)) < now else i.status,
+                "expires_at": i.expires_at.isoformat(),
+            }
+            for i in sent
+        ],
+        "received": [
+            {
+                "id": inv.id,
+                "from_email": owner.email,
+                "from_name": owner.full_name,
+                "status": "expired" if (inv.expires_at if inv.expires_at.tzinfo else inv.expires_at.replace(tzinfo=timezone.utc)) < now else inv.status,
+                "expires_at": inv.expires_at.isoformat(),
+            }
+            for inv, owner in received
+        ],
+    }
+
+
+@router.get("/caregivers", tags=["caregivers"])
+def list_caregivers(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = (
+        db.query(CaregiverRelationship, User)
+        .join(User, User.id == CaregiverRelationship.caregiver_user_id)
+        .filter(CaregiverRelationship.user_id == current_user.id, CaregiverRelationship.status == "active")
+        .all()
+    )
+    caregivers = []
+    for rel, cg in rows:
+        tg = db.query(TelegramLink).filter(TelegramLink.relationship_id == rel.id).first()
+        pending_tok = (
+            db.query(TelegramLinkToken)
+            .filter(TelegramLinkToken.relationship_id == rel.id, TelegramLinkToken.status == "LINK_PENDING")
+            .order_by(TelegramLinkToken.created_at.desc())
+            .first()
+        )
+        if tg and tg.status == "LINKED":
+            tg_state = "LINKED"
+        elif pending_tok:
+            tg_state = "LINK_PENDING"
+        elif tg and tg.status in ("UNLINKED", "REVOKED"):
+            tg_state = tg.status
+        else:
+            tg_state = "NOT_LINKED"
+        caregivers.append(
+            {
+                "link_id": rel.id,
+                "caregiver_id": cg.id,
+                "email": cg.email,
+                "full_name": cg.full_name,
+                "telegram_status": tg_state,
+                "telegram_username": tg.telegram_username if (tg and tg.status == "LINKED") else None,
+                "linking_expires_at": pending_tok.expires_at.isoformat() if pending_tok else None,
+            }
+        )
+    return {"caregivers": caregivers}
+
+
+@router.post("/sos", response_model=SOSCreateOut, status_code=status.HTTP_201_CREATED, tags=["sos"])
+def create_sos(payload: SOSCreateIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not auth_rate_limiter.allow(f"sos:{current_user.id}"):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many SOS requests.")
+    if payload.device_id:
+        device = db.get(Device, payload.device_id)
+        if not device or device.owner_user_id != current_user.id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Device not owned by current user.")
+
+    loc = payload.location
+    created, session = create_sos_session(
+        db,
+        user_id=current_user.id,
+        device_id=payload.device_id,
+        trigger_source=payload.trigger_source,
+        idempotency_key=payload.idempotency_key,
+        latitude=loc.latitude if loc else None,
+        longitude=loc.longitude if loc else None,
+        accuracy_meters=loc.accuracy_meters if loc else None,
+        captured_at=loc.captured_at if loc else None,
+        location_source=loc.source if loc else "phone_gps",
+    )
+    if created:
+        settings = get_settings()
+        if settings.telegram_enabled and settings.telegram_bot_token:
+            dispatch_pending_deliveries_for_session(db, session_id=session.id)
+    return SOSCreateOut(created=created, session=SOSSessionOut.model_validate(session))
+
+
+@router.get("/sos/history", response_model=list[SOSSessionOut], tags=["sos"])
+def list_sos_history(
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    linked_user_ids = [
+        r.user_id
+        for r in db.query(CaregiverRelationship)
+        .filter(CaregiverRelationship.caregiver_user_id == current_user.id, CaregiverRelationship.status == "active")
+        .all()
+    ]
+    allowed_ids = [current_user.id, *linked_user_ids]
+    sessions = (
+        db.query(SOSSession)
+        .filter(SOSSession.user_id.in_(allowed_ids))
+        .order_by(SOSSession.started_at.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return [SOSSessionOut.model_validate(s) for s in sessions]
+
+
+@router.get("/sos/active", response_model=list[SOSSessionOut], tags=["sos"])
+def list_active_sos(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    linked_user_ids = [
+        r.user_id
+        for r in db.query(CaregiverRelationship)
+        .filter(CaregiverRelationship.caregiver_user_id == current_user.id, CaregiverRelationship.status == "active")
+        .all()
+    ]
+    allowed_ids = [current_user.id, *linked_user_ids]
+    sessions = (
+        db.query(SOSSession)
+        .filter(SOSSession.sharing_status == "ACTIVE", SOSSession.user_id.in_(allowed_ids))
+        .order_by(SOSSession.started_at.desc())
+        .all()
+    )
+    return [SOSSessionOut.model_validate(s) for s in sessions]
+
+
+@router.get("/sos/{session_id}", response_model=SOSSessionOut, tags=["sos"])
+def get_sos(session_id: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    session = db.get(SOSSession, session_id)
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="SOS session not found.")
+    if not is_authorized_for_user(db, target_user_id=session.user_id, actor_user_id=current_user.id):
+        record_audit_event(
+            db,
+            actor_user_id=current_user.id,
+            entity_type="sos_session",
+            entity_id=session_id,
+            action="AUTHZ_DENIED",
+            metadata={"endpoint": "GET /api/v1/sos/{session_id}"},
+        )
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
+    return SOSSessionOut.model_validate(session)
+
+
+@router.post("/sos/{session_id}/locations", response_model=LocationOut, status_code=status.HTTP_201_CREATED, tags=["locations"])
+def submit_location(
+    session_id: str,
+    payload: LocationIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    session = db.get(SOSSession, session_id)
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="SOS session not found.")
+    if session.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only session owner can submit locations.")
+    record = record_sos_location(
+        db,
+        session=session,
+        actor_user_id=current_user.id,
+        latitude=payload.latitude,
+        longitude=payload.longitude,
+        accuracy_meters=payload.accuracy_meters,
+        captured_at=payload.captured_at,
+        source=payload.source,
+    )
+    return LocationOut.model_validate(record)
+
+
+@router.get("/sos/{session_id}/locations", response_model=list[LocationOut], tags=["locations"])
+def list_locations(
+    session_id: str,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    session = db.get(SOSSession, session_id)
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="SOS session not found.")
+    if not is_authorized_for_user(db, target_user_id=session.user_id, actor_user_id=current_user.id):
+        record_audit_event(
+            db,
+            actor_user_id=current_user.id,
+            entity_type="sos_session",
+            entity_id=session_id,
+            action="AUTHZ_DENIED",
+            metadata={"endpoint": "GET /api/v1/sos/{session_id}"},
+        )
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
+    rows = (
+        db.query(LocationRecord)
+        .filter(LocationRecord.session_id == session_id)
+        .order_by(LocationRecord.received_at.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return [LocationOut.model_validate(r) for r in rows]
+
+
+@router.post("/sos/{session_id}/stop", response_model=SOSStopOut, tags=["sos"])
+def stop_sos_sharing(session_id: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    session = db.get(SOSSession, session_id)
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="SOS session not found.")
+    if not is_authorized_for_user(db, target_user_id=session.user_id, actor_user_id=current_user.id):
+        record_audit_event(
+            db,
+            actor_user_id=current_user.id,
+            entity_type="sos_session",
+            entity_id=session_id,
+            action="AUTHZ_DENIED",
+            metadata={"endpoint": "GET /api/v1/sos/{session_id}"},
+        )
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
+    already_stopped, updated = stop_location_sharing(db, session=session, actor_user_id=current_user.id)
+    return SOSStopOut(already_stopped=already_stopped, session=SOSSessionOut.model_validate(updated))
+
+
+@router.get("/sos/{session_id}/deliveries", response_model=list[DeliveryOut], tags=["sos"])
+def list_session_deliveries(session_id: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    session = db.get(SOSSession, session_id)
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="SOS session not found.")
+    if not is_authorized_for_user(db, target_user_id=session.user_id, actor_user_id=current_user.id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
+    rows = (
+        db.query(NotificationDelivery)
+        .filter(NotificationDelivery.session_id == session_id)
+        .order_by(NotificationDelivery.created_at.desc())
+        .all()
+    )
+    return [DeliveryOut.model_validate(r) for r in rows]
+
+
+@router.get("/deliveries", response_model=list[DeliveryOut], tags=["deliveries"])
+def list_all_deliveries(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    linked_user_ids = [
+        r.user_id
+        for r in db.query(CaregiverRelationship)
+        .filter(CaregiverRelationship.caregiver_user_id == current_user.id, CaregiverRelationship.status == "active")
+        .all()
+    ]
+    allowed_ids = [current_user.id, *linked_user_ids]
+    rows = (
+        db.query(NotificationDelivery)
+        .join(SOSSession, SOSSession.id == NotificationDelivery.session_id)
+        .filter(SOSSession.user_id.in_(allowed_ids))
+        .order_by(NotificationDelivery.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return [DeliveryOut.model_validate(r) for r in rows]
+
+
+@router.post("/telegram/link", response_model=TelegramLinkOut, status_code=status.HTTP_201_CREATED, tags=["telegram"])
+def start_telegram_link(
+    payload: TelegramLinkIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not auth_rate_limiter.allow(f"tg_link:{current_user.id}"):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many linking requests.")
+    try:
+        raw_token, token_row, deep_link = create_linking_token(
+            db, owner_user_id=current_user.id, relationship_id=payload.relationship_id
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return TelegramLinkOut(
+        relationship_id=payload.relationship_id,
+        linking_code=raw_token,
+        status=token_row.status,
+        expires_at=token_row.expires_at,
+        deep_link=deep_link,
+    )
+
+
+@router.get("/telegram/status", tags=["telegram"])
+def telegram_status(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    settings = get_settings()
+    rels = (
+        db.query(CaregiverRelationship)
+        .filter(
+            (CaregiverRelationship.user_id == current_user.id) | (CaregiverRelationship.caregiver_user_id == current_user.id)
+        )
+        .all()
+    )
+    links = []
+    for rel in rels:
+        tg = db.query(TelegramLink).filter(TelegramLink.relationship_id == rel.id).first()
+        links.append(
+            {
+                "relationship_id": rel.id,
+                "relationship_status": rel.status,
+                "telegram_status": tg.status if tg else "NOT_LINKED",
+                "linked_at": tg.linked_at.isoformat() if (tg and tg.status == "LINKED") else None,
+            }
+        )
+    return {
+        "enabled": settings.telegram_enabled,
+        "configured": bool(settings.telegram_enabled and settings.telegram_bot_token),
+        "mode": settings.telegram_mode,
+        "bot_username": settings.telegram_bot_username or None,
+        "links": links,
+    }
+
+
+@router.post("/telegram/unlink/{relationship_id}", tags=["telegram"])
+def unlink_telegram_endpoint(
+    relationship_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        unlink_telegram(db, actor_user_id=current_user.id, relationship_id=relationship_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    return {"ok": True, "status": "UNLINKED"}
+
+
+@router.post("/telegram/webhook", tags=["telegram"])
+async def telegram_webhook(
+    request: Request,
+    x_telegram_bot_api_secret_token: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    settings = get_settings()
+    if not settings.telegram_webhook_secret:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Telegram webhook secret is not configured.")
+    if not x_telegram_bot_api_secret_token or not hmac.compare_digest(
+        x_telegram_bot_api_secret_token, settings.telegram_webhook_secret
+    ):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Telegram webhook secret.")
+
+    update = await request.json()
+    if not isinstance(update, dict) or "update_id" not in update:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Telegram update payload.")
+
+    result = process_telegram_update(db, update=update)
+    return {"ok": True, "result": result}
+
+
+@router.get("/dashboard/summary", tags=["dashboard"])
+def dashboard_summary(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    devices = db.query(Device).filter(Device.owner_user_id == current_user.id).order_by(Device.created_at.desc()).all()
+    latest_last_seen = max((d.last_seen_at for d in devices if d.last_seen_at is not None), default=None)
+
+    linked_user_ids = [
+        r.user_id
+        for r in db.query(CaregiverRelationship)
+        .filter(CaregiverRelationship.caregiver_user_id == current_user.id, CaregiverRelationship.status == "active")
+        .all()
+    ]
+    allowed_ids = [current_user.id, *linked_user_ids]
+    active_sessions = (
+        db.query(SOSSession)
+        .filter(SOSSession.sharing_status == "ACTIVE", SOSSession.user_id.in_(allowed_ids))
+        .order_by(SOSSession.started_at.desc())
+        .all()
+    )
+    latest_session = active_sessions[0] if active_sessions else (
+        db.query(SOSSession).filter(SOSSession.user_id.in_(allowed_ids)).order_by(SOSSession.started_at.desc()).first()
+    )
+
+    latest_location = None
+    latest_delivery = None
+    if latest_session:
+        latest_location = (
+            db.query(LocationRecord)
+            .filter(LocationRecord.session_id == latest_session.id)
+            .order_by(LocationRecord.received_at.desc())
+            .first()
+        )
+        latest_delivery = (
+            db.query(NotificationDelivery)
+            .filter(NotificationDelivery.session_id == latest_session.id)
+            .order_by(NotificationDelivery.created_at.desc())
+            .first()
+        )
+
+    active_caregivers = (
+        db.query(CaregiverRelationship)
+        .filter(CaregiverRelationship.user_id == current_user.id, CaregiverRelationship.status == "active")
+        .all()
+    )
+    tg_linked_count = (
+        db.query(TelegramLink)
+        .filter(
+            TelegramLink.relationship_id.in_([c.id for c in active_caregivers]) if active_caregivers else False,
+            TelegramLink.status == "LINKED",
+        )
+        .count()
+        if active_caregivers
+        else 0
+    )
+
+    settings = get_settings()
+    return {
+        "user": UserOut.model_validate(current_user),
+        "device_count": len(devices),
+        "latest_device_last_seen_at": latest_last_seen.isoformat() if latest_last_seen else None,
+        "active_sos_count": len(active_sessions),
+        "active_sos": SOSSessionOut.model_validate(active_sessions[0]) if active_sessions else None,
+        "latest_sos": SOSSessionOut.model_validate(latest_session) if latest_session else None,
+        "latest_location": LocationOut.model_validate(latest_location) if latest_location else None,
+        "caregiver_count": len(active_caregivers),
+        "telegram_linked_count": tg_linked_count,
+        "telegram_configured": bool(settings.telegram_enabled and settings.telegram_bot_token),
+        "latest_delivery": DeliveryOut.model_validate(latest_delivery) if latest_delivery else None,
+    }
+
+
+@router.get("/audit", tags=["audit"])
+def list_audit_events(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = (
+        db.query(AuditEvent)
+        .filter(AuditEvent.actor_user_id == current_user.id)
+        .order_by(AuditEvent.created_at.desc())
+        .limit(100)
+        .all()
+    )
+    return {
+        "events": [
+            {
+                "id": e.id,
+                "entity_type": e.entity_type,
+                "entity_id": e.entity_id,
+                "action": e.action,
+                "created_at": e.created_at.isoformat(),
+            }
+            for e in rows
+        ]
+    }

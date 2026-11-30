@@ -8,6 +8,13 @@ import Welcome from '../features/sos/Welcome.jsx'
 import Register from '../features/auth/Register.jsx'
 import ForgotPassword from '../features/auth/ForgotPassword.jsx'
 import CaregiverDashboard from '../features/caregiver/CaregiverDashboard.jsx'
+import Overview from '../features/dashboard/Overview.jsx'
+import Devices from '../features/dashboard/Devices.jsx'
+import Caregivers from '../features/dashboard/Caregivers.jsx'
+import ActiveSos from '../features/dashboard/ActiveSos.jsx'
+import LocationHistory from '../features/dashboard/LocationHistory.jsx'
+import Deliveries from '../features/dashboard/Deliveries.jsx'
+import Profile from '../features/dashboard/Profile.jsx'
 import Onboarding from '../features/sos/Onboarding.jsx'
 import Home from '../features/sos/Home.jsx'
 import Countdown from '../features/sos/Countdown.jsx'
@@ -66,6 +73,13 @@ export default function App() {
     case '/auth/register': screen = <Register />; break
     case '/auth/forgot-password': screen = <ForgotPassword />; break
     case '/caregiver': screen = <CaregiverDashboard />; break
+    case '/dashboard': screen = <Overview />; break
+    case '/devices': screen = <Devices />; break
+    case '/caregivers': screen = <Caregivers />; break
+    case '/sos/live': screen = <ActiveSos />; break
+    case '/locations': screen = <LocationHistory />; break
+    case '/deliveries': screen = <Deliveries />; break
+    case '/profile': screen = <Profile />; break
     case '/onboarding': screen = <Onboarding />; break
     case '/home': screen = <Home />; break
     case '/countdown': screen = <Countdown />; break

@@ -1,27 +1,26 @@
 // Navicane authentication service.
 // Supports:
 //   1) Supabase GoTrue REST API when VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY are set.
-//   2) Navicane Relay Auth (/auth/*) at VITE_RELAY_URL (default: http://localhost:8787).
+//   2) NAVICANE Phase 6/7 FastAPI backend (/api/v1/auth/*) at VITE_API_BASE_URL (default: http://localhost:8000).
+//   3) Legacy prototype relay fallback (/auth/*) at VITE_RELAY_URL (default: http://localhost:8787) if FastAPI is unreachable.
 
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '')
 const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || ''
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/+$/, '')
 const RELAY_BASE = (import.meta.env.VITE_RELAY_URL || 'http://localhost:8787').replace(/\/+$/, '')
 
 export const isSupabaseConfigured = () => Boolean(SUPABASE_URL && SUPABASE_KEY)
 
-async function relayFetch(path, options = {}) {
-  let res
-  try {
-    res = await fetch(`${RELAY_BASE}${path}`, {
-      ...options,
-      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    })
-  } catch {
-    throw new Error('Authentication server is unreachable. Ensure the Navicane relay is running.')
-  }
+async function jsonFetch(url, options = {}) {
+  const res = await fetch(url, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+  })
   const data = await res.json().catch(() => ({}))
   if (!res.ok || data.ok === false) {
-    throw new Error(data.error || `Request failed (${res.status})`)
+    const err = new Error(data.detail || data.error || `Request failed (${res.status})`)
+    err.status = res.status
+    throw err
   }
   return data
 }
@@ -42,6 +41,16 @@ async function supabaseFetch(path, options = {}) {
   return data
 }
 
+function normalizeUser(u, fallbackRole = 'user') {
+  return {
+    id: u.id,
+    email: u.email,
+    role: u.role || fallbackRole,
+    name: u.full_name || u.name || '',
+    account_status: u.account_status || 'active',
+  }
+}
+
 export async function signIn({ email, password, role }) {
   if (isSupabaseConfigured()) {
     const data = await supabaseFetch('/token?grant_type=password', {
@@ -49,18 +58,42 @@ export async function signIn({ email, password, role }) {
       body: JSON.stringify({ email, password }),
     })
     const u = data.user || {}
-    const userRole = u.user_metadata?.role || role || 'user'
     return {
       token: data.access_token,
-      user: { id: u.id, email: u.email, role: userRole, name: u.user_metadata?.full_name || '' },
+      refresh_token: data.refresh_token || '',
+      user: { id: u.id, email: u.email, role: u.user_metadata?.role || role || 'user', name: u.user_metadata?.full_name || '' },
       provider: 'supabase',
     }
   }
-  const data = await relayFetch('/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({ email, password, role }),
-  })
-  return { token: data.token, user: data.user, provider: 'relay' }
+
+  try {
+    const data = await jsonFetch(`${API_BASE}/api/v1/auth/login`, {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    })
+    if (role && data.user?.role && data.user.role !== role) {
+      throw new Error(`This account is registered as a ${data.user.role}. Switch account type to sign in.`)
+    }
+    return {
+      token: data.token,
+      refresh_token: data.refresh_token || '',
+      user: normalizeUser(data.user, role),
+      provider: 'api_v1',
+    }
+  } catch (err) {
+    // Only fall back to legacy relay if FastAPI is unreachable (network error, no HTTP status)
+    if (err.status) throw err
+    try {
+      const data = await jsonFetch(`${RELAY_BASE}/auth/login`, {
+        method: 'POST',
+        body: JSON.stringify({ email, password, role }),
+      })
+      return { token: data.token, refresh_token: '', user: normalizeUser(data.user, role), provider: 'relay' }
+    } catch (relayErr) {
+      if (relayErr.status) throw relayErr
+      throw new Error('Authentication server is unreachable. Ensure the NAVICANE backend is running.')
+    }
+  }
 }
 
 export async function registerAccount({ email, password, role, name }) {
@@ -72,16 +105,56 @@ export async function registerAccount({ email, password, role, name }) {
     const u = data.user || {}
     return {
       token: data.access_token || '',
+      refresh_token: data.refresh_token || '',
       user: { id: u.id, email: u.email || email, role, name: name || '' },
       needsEmailConfirmation: !data.access_token,
       provider: 'supabase',
     }
   }
-  const data = await relayFetch('/auth/register', {
-    method: 'POST',
-    body: JSON.stringify({ email, password, role, name }),
-  })
-  return { token: data.token, user: data.user, needsEmailConfirmation: false, provider: 'relay' }
+
+  try {
+    const data = await jsonFetch(`${API_BASE}/api/v1/auth/register`, {
+      method: 'POST',
+      body: JSON.stringify({ email, password, role, full_name: name || '' }),
+    })
+    return {
+      token: data.token,
+      refresh_token: data.refresh_token || '',
+      user: normalizeUser(data.user, role),
+      needsEmailConfirmation: false,
+      provider: 'api_v1',
+    }
+  } catch (err) {
+    if (err.status) throw err
+    try {
+      const data = await jsonFetch(`${RELAY_BASE}/auth/register`, {
+        method: 'POST',
+        body: JSON.stringify({ email, password, role, name }),
+      })
+      return {
+        token: data.token,
+        refresh_token: '',
+        user: normalizeUser(data.user, role),
+        needsEmailConfirmation: false,
+        provider: 'relay',
+      }
+    } catch (relayErr) {
+      if (relayErr.status) throw relayErr
+      throw new Error('Authentication server is unreachable. Ensure the NAVICANE backend is running.')
+    }
+  }
+}
+
+export async function logoutSession({ token, refresh_token }) {
+  if (token && refresh_token) {
+    try {
+      await jsonFetch(`${API_BASE}/api/v1/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ refresh_token }),
+      })
+    } catch {}
+  }
 }
 
 export async function requestPasswordRecovery({ email }) {
@@ -92,14 +165,14 @@ export async function requestPasswordRecovery({ email }) {
     })
     return { ok: true, message: 'Password recovery email sent.' }
   }
-  return relayFetch('/auth/forgot-password', {
+  return jsonFetch(`${RELAY_BASE}/auth/forgot-password`, {
     method: 'POST',
     body: JSON.stringify({ email }),
   })
 }
 
 export async function resetPassword({ email, code, newPassword }) {
-  return relayFetch('/auth/reset-password', {
+  return jsonFetch(`${RELAY_BASE}/auth/reset-password`, {
     method: 'POST',
     body: JSON.stringify({ email, code, newPassword }),
   })
@@ -132,21 +205,8 @@ export async function parseOAuthCallback() {
   } catch {}
   return {
     token: accessToken,
+    refresh_token: '',
     user: { id: u.id, email: u.email, role: u.user_metadata?.role || pendingRole, name: u.user_metadata?.full_name || '' },
     provider: 'supabase',
   }
-}
-
-export async function validateSession(token) {
-  if (!token) return null
-  if (isSupabaseConfigured()) {
-    try {
-      const u = await supabaseFetch('/user', { headers: { Authorization: `Bearer ${token}` } })
-      return { id: u.id, email: u.email, role: u.user_metadata?.role || 'user', name: u.user_metadata?.full_name || '' }
-    } catch { return null }
-  }
-  try {
-    const data = await relayFetch('/auth/me', { headers: { Authorization: `Bearer ${token}` } })
-    return data.user
-  } catch { return null }
 }

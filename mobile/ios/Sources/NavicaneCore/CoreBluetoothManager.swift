@@ -13,6 +13,7 @@ public final class NavicaneCoreBluetoothManager: NSObject, CBCentralManagerDeleg
     @Published public private(set) var latestTelemetry: SensorTelemetryPayload?
     @Published public private(set) var latestSosEvent: SosEventPayload?
     @Published public private(set) var lastError: String?
+    public var onSosEvent: ((SosEventPayload) -> Void)?
 
     private var centralManager: CBCentralManager!
     private var peripheralsById: [UUID: CBPeripheral] = [:]
@@ -145,6 +146,7 @@ public final class NavicaneCoreBluetoothManager: NSObject, CBCentralManagerDeleg
             // Strictly only valid SOS_EVENT on FE64 triggers SOS
             if characteristic.uuid == NavicaneBleUuids.sosEventChar && sosSeq.accept(sos.seq) {
                 latestSosEvent = sos
+                onSosEvent?(sos)
             }
         case .invalid(let reason):
             lastError = "Rejected payload: \(reason)"
