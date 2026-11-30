@@ -2,8 +2,12 @@ import { useEffect } from 'react'
 import { useRouter } from './router.jsx'
 import { useStore } from '../store/store.jsx'
 import { onDeviceTrigger } from '../devices/deviceManager.js'
+import { parseOAuthCallback } from '../services/authService.js'
 
 import Welcome from '../features/sos/Welcome.jsx'
+import Register from '../features/auth/Register.jsx'
+import ForgotPassword from '../features/auth/ForgotPassword.jsx'
+import CaregiverDashboard from '../features/caregiver/CaregiverDashboard.jsx'
 import Onboarding from '../features/sos/Onboarding.jsx'
 import Home from '../features/sos/Home.jsx'
 import Countdown from '../features/sos/Countdown.jsx'
@@ -18,7 +22,7 @@ import Settings from '../features/settings/Settings.jsx'
 
 export default function App() {
   const { path, params, navigate } = useRouter()
-  const { state, seedDemo } = useStore()
+  const { state, auth, setAuth, seedDemo } = useStore()
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search)
@@ -29,12 +33,22 @@ export default function App() {
   }, [seedDemo])
 
   useEffect(() => {
-    const publicRoutes = ['/welcome', '/onboarding']
+    parseOAuthCallback().then((session) => {
+      if (session) {
+        setAuth({ token: session.token, user: session.user })
+        navigate(session.user.role === 'caregiver' ? '/caregiver' : '/home')
+      }
+    }).catch(() => {})
+  }, [setAuth, navigate])
+
+  useEffect(() => {
+    const publicRoutes = ['/welcome', '/onboarding', '/auth/register', '/auth/forgot-password']
     const isDemo = new URLSearchParams(window.location.search).get('demo')
-    if (!state.onboarded && !publicRoutes.includes(path) && !isDemo) {
+    const isAuthenticated = Boolean(auth?.token && auth?.user)
+    if (!isAuthenticated && !state.onboarded && !publicRoutes.includes(path) && !isDemo) {
       navigate('/welcome')
     }
-  }, [path, state.onboarded, navigate])
+  }, [path, state.onboarded, auth, navigate])
 
   // A connected embedded SOS device (BLE or Wi-Fi relay) fires here.
   // Treat it exactly like pressing the on-screen SOS button.
@@ -46,6 +60,9 @@ export default function App() {
   let screen
   switch (path) {
     case '/welcome': screen = <Welcome />; break
+    case '/auth/register': screen = <Register />; break
+    case '/auth/forgot-password': screen = <ForgotPassword />; break
+    case '/caregiver': screen = <CaregiverDashboard />; break
     case '/onboarding': screen = <Onboarding />; break
     case '/home': screen = <Home />; break
     case '/countdown': screen = <Countdown />; break

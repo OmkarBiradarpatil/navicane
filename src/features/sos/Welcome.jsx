@@ -1,37 +1,204 @@
-import { ShieldCheck } from 'lucide-react'
+import { useState } from 'react'
+import { User, Users, Mail, Lock, Eye, EyeOff, ArrowRight, AlertCircle } from 'lucide-react'
 import { useRouter } from '../../app/router.jsx'
+import { useStore } from '../../store/store.jsx'
+import { signIn, startGoogleSignIn } from '../../services/authService.js'
 
 export default function Welcome() {
   const { navigate } = useRouter()
+  const { state, setAuth } = useStore()
+
+  const [role, setRole] = useState('user') // 'user' | 'caregiver'
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  async function handleSubmit(e) {
+    e.preventDefault()
+    setError('')
+    const trimmedEmail = email.trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError('Please enter a valid email address.')
+      return
+    }
+    if (!password) {
+      setError('Please enter your password.')
+      return
+    }
+
+    setLoading(true)
+    try {
+      const session = await signIn({ email: trimmedEmail, password, role })
+      setAuth({ token: session.token, user: session.user })
+      if (session.user.role === 'caregiver') {
+        navigate('/caregiver')
+      } else {
+        navigate(state.onboarded ? '/home' : '/onboarding')
+      }
+    } catch (err) {
+      setError(err.message || 'Unable to sign in. Please check your credentials.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function handleGoogle() {
+    setError('')
+    try {
+      startGoogleSignIn({ role })
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
   return (
-    <div className="screen screen--center">
-      <div style={{ width: 88, height: 88, borderRadius: 24, background: 'var(--danger-soft)', color: 'var(--danger)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 24 }}>
-        <ShieldCheck size={44} />
-      </div>
-      <h2 className="title">Navicane</h2>
-      <p className="lead" style={{ maxWidth: 320 }}>
-        Emergency SOS, location-sharing, and connected-device emergency response.
-      </p>
-
-      <div className="stack" style={{ width: '100%', maxWidth: 340, textAlign: 'left', marginBottom: 28 }}>
-        <Point>Reach your emergency contacts in one press.</Point>
-        <Point>Share your location automatically.</Point>
-        <Point>Works with a phone hold, a button, or a webhook.</Point>
+    <div className="welcome-shell">
+      {/* Upper Visual Hero: uses the exact supplied Navicane artwork, cropped cleanly above the embedded auth panel */}
+      <div className="hero-crop-frame" aria-label="Navicane Assistive Mobility Platform">
+        <img
+          src="./brand/navicane-hero.png"
+          alt="Navicane Smart Assistive Cane — See Beyond. Move Without Limits."
+          className="hero-crop-img"
+          loading="eager"
+          decoding="async"
+        />
+        <div className="hero-fade-bridge" aria-hidden="true" />
       </div>
 
-      <div className="stack" style={{ width: '100%', maxWidth: 340 }}>
-        <button className="btn btn-primary" onClick={() => navigate('/onboarding')}>Get started</button>
-      </div>
-      <p className="hint" style={{ marginTop: 16 }}>Demo mode — no messages are actually sent.</p>
+      {/* Lower Functional Authentication Card */}
+      <main className="auth-stage">
+        <section className="auth-card" aria-label="Sign in to Navicane">
+          {/* Account Type Selector */}
+          <div className="role-toggle" role="tablist" aria-label="Account type">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={role === 'user'}
+              className={`role-tab ${role === 'user' ? 'is-active' : ''}`}
+              onClick={() => { setRole('user'); setError('') }}
+            >
+              <User size={17} strokeWidth={2.2} />
+              <span>User</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={role === 'caregiver'}
+              className={`role-tab ${role === 'caregiver' ? 'is-active' : ''}`}
+              onClick={() => { setRole('caregiver'); setError('') }}
+            >
+              <Users size={17} strokeWidth={2.2} />
+              <span>Caregiver</span>
+            </button>
+          </div>
+
+          {error && (
+            <div className="auth-error" role="alert">
+              <AlertCircle size={16} />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} noValidate className="auth-form">
+            <div className="auth-input-wrap">
+              <Mail size={17} className="auth-input-ico" aria-hidden="true" />
+              <input
+                id="login-email"
+                type="email"
+                className="auth-input"
+                placeholder="Email address"
+                autoComplete="email"
+                inputMode="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                disabled={loading}
+                aria-label="Email address"
+              />
+            </div>
+
+            <div className="auth-input-wrap">
+              <Lock size={17} className="auth-input-ico" aria-hidden="true" />
+              <input
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                className="auth-input auth-input--pw"
+                placeholder="Password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={loading}
+                aria-label="Password"
+              />
+              <button
+                type="button"
+                className="auth-pw-toggle"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
+
+            <div className="auth-forgot-row">
+              <button
+                type="button"
+                className="auth-text-link"
+                onClick={() => navigate('/auth/forgot-password')}
+              >
+                Forgot password?
+              </button>
+            </div>
+
+            <button
+              type="submit"
+              className="auth-lime-btn"
+              disabled={loading}
+            >
+              <span>{loading ? 'SIGNING IN…' : 'SIGN IN'}</span>
+              {loading ? <span className="spinner auth-btn-spinner" /> : <ArrowRight size={19} strokeWidth={2.4} />}
+            </button>
+          </form>
+
+          <div className="auth-or">
+            <span>OR</span>
+          </div>
+
+          <button
+            type="button"
+            className="auth-google-btn"
+            onClick={handleGoogle}
+            disabled={loading}
+          >
+            <GoogleMark />
+            <span>Continue with Google</span>
+          </button>
+
+          <div className="auth-footer-row">
+            <span>Don&apos;t have an account?</span>
+            <button
+              type="button"
+              className="auth-create-pill"
+              onClick={() => navigate('/auth/register', { role })}
+            >
+              <span>Create Account</span>
+              <ArrowRight size={14} strokeWidth={2.4} />
+            </button>
+          </div>
+        </section>
+      </main>
     </div>
   )
 }
 
-function Point({ children }) {
+function GoogleMark() {
   return (
-    <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-      <span style={{ width: 8, height: 8, borderRadius: 999, background: 'var(--primary)', flexShrink: 0 }} />
-      <span style={{ fontSize: 15 }}>{children}</span>
-    </div>
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#EA4335" d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z" />
+      <path fill="#34A853" d="M3.7 7.3l3.2 2.3C7.7 7.6 9.7 6.1 12 6.1c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5c-3.7 0-6.9 2.1-8.3 4.8z" />
+      <path fill="#FBBC05" d="M12 21.5c2.5 0 4.6-.8 6.2-2.3l-2.9-2.4c-.8.6-1.9 1-3.3 1-3.8 0-5.1-2.5-5.4-3.8l-3.2 2.5c1.5 2.9 4.5 5 8.6 5z" />
+      <path fill="#4285F4" d="M21.1 12.2c0-.6-.1-1.1-.2-1.6H12v3.9h5.4c-.3 1.4-1.1 2.4-2.1 3.1l2.9 2.4c1.7-1.6 2.9-4 2.9-7.8z" />
+    </svg>
   )
 }

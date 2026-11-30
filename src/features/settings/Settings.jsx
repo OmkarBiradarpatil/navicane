@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { Sun, Moon, Monitor, ChevronRight, RotateCcw } from 'lucide-react'
+import { Sun, Moon, Monitor, ChevronRight, RotateCcw, LogOut } from 'lucide-react'
 import { useStore } from '../../store/store.jsx'
+import { useRouter } from '../../app/router.jsx'
 import { AppHeader, TabBar, Switch } from '../../components/ui/ui.jsx'
 
 export default function Settings() {
-  const { state, setSettings, reset } = useStore()
+  const { state, auth, signOut, setSettings, reset } = useStore()
+  const { navigate } = useRouter()
   const s = state.settings
   const [tech, setTech] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
@@ -69,8 +71,18 @@ export default function Settings() {
         <div className="card">
           <div className="kv"><span className="k">Application</span><span className="v">Navicane</span></div>
           <div className="kv"><span className="k">Version</span><span className="v">1.0.0</span></div>
-          <div className="kv"><span className="k">Mode</span><span className="v">Demo (mock)</span></div>
+          {auth?.user && (
+            <>
+              <div className="kv"><span className="k">Signed in</span><span className="v">{auth.user.email}</span></div>
+              <div className="kv"><span className="k">Role</span><span className="v" style={{ textTransform: 'capitalize' }}>{auth.user.role}</span></div>
+            </>
+          )}
         </div>
+        {auth?.user && (
+          <button className="btn btn-secondary" style={{ marginTop: 12 }} onClick={() => { signOut(); navigate('/welcome') }}>
+            <LogOut size={18} /> Sign out
+          </button>
+        )}
 
         <div style={{ marginTop: 16 }}>
           <button className="disclosure" aria-expanded={tech} onClick={() => setTech(!tech)}>

@@ -2,6 +2,18 @@ import { createContext, useContext, useEffect, useMemo, useState, useCallback } 
 
 const KEY = 'navicane.state.v1'
 const LEGACY_KEY = 'opensos.state.v1'
+const AUTH_KEY = 'navicane.auth.v1'
+
+function loadAuth() {
+  try {
+    const raw = localStorage.getItem(AUTH_KEY)
+    if (!raw) return { token: '', user: null }
+    const parsed = JSON.parse(raw)
+    return { token: parsed.token || '', user: parsed.user || null }
+  } catch {
+    return { token: '', user: null }
+  }
+}
 
 function uid() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID()
@@ -47,10 +59,24 @@ const StoreCtx = createContext(null)
 
 export function StoreProvider({ children }) {
   const [state, setState] = useState(load)
+  const [auth, setAuthState] = useState(loadAuth)
 
   useEffect(() => {
     try { localStorage.setItem(KEY, JSON.stringify(state)) } catch {}
   }, [state])
+
+  const setAuth = useCallback((nextAuth) => {
+    const val = nextAuth && nextAuth.token ? { token: nextAuth.token, user: nextAuth.user } : { token: '', user: null }
+    setAuthState(val)
+    try {
+      if (val.token) localStorage.setItem(AUTH_KEY, JSON.stringify(val))
+      else localStorage.removeItem(AUTH_KEY)
+    } catch {}
+  }, [])
+
+  const signOut = useCallback(() => {
+    setAuth({ token: '', user: null })
+  }, [setAuth])
 
   // Apply theme to <html>
   useEffect(() => {
@@ -66,6 +92,9 @@ export function StoreProvider({ children }) {
 
   const api = useMemo(() => ({
     state,
+    auth,
+    setAuth,
+    signOut,
     update,
     setSettings: (patch) => setState((s) => ({ ...s, settings: { ...s.settings, ...patch } })),
     addContact: (c) => setState((s) => ({ ...s, contacts: [...s.contacts, { id: uid(), ...c }] })),
@@ -73,7 +102,7 @@ export function StoreProvider({ children }) {
     addHistory: (entry) => setState((s) => ({ ...s, history: [{ id: uid(), at: Date.now(), ...entry }, ...s.history] })),
     reset: () => setState({ ...DEFAULT_STATE }),
     seedDemo: () => setState(() => demoState()),
-  }), [state, update])
+  }), [state, auth, setAuth, signOut, update])
 
   return <StoreCtx.Provider value={api}>{children}</StoreCtx.Provider>
 }

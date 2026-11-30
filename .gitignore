@@ -13,6 +13,7 @@ vite.config.js.timestamp-*
 .env.local
 .env.production
 relay/.env
+relay/.auth-users.json
 
 # draft manuscript (keep private until published)
 paper/*.docx
