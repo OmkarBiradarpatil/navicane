@@ -552,40 +552,40 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 18px;
+  gap: 8px;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 18px;
   background: linear-gradient(
     to bottom,
-    rgba(247, 250, 252, 0.98) 0%,
-    rgba(247, 250, 252, 0.94) 68%,
-    rgba(247, 250, 252, 0) 100%
+    rgba(255, 255, 255, 0.99) 0%,
+    rgba(255, 255, 255, 0.96) 72%,
+    rgba(255, 255, 255, 0) 100%
   );
 }
 
 .landing-logo-img {
-  height: 44px;
-  width: auto;
-  max-width: 66%;
+  width: clamp(215px, 68%, 298px);
+  height: auto;
   object-fit: contain;
   display: block;
+  filter: contrast(1.06);
 }
 
 .support-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 13px;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
   border-radius: 999px;
-  border: 1px solid rgba(5, 5, 5, 0.22);
-  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(5, 5, 5, 0.24);
+  background: #ffffff;
   color: var(--obsidian);
   font-family: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 650;
   cursor: pointer;
   flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
   transition: background 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
 }
 
