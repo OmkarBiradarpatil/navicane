@@ -39,7 +39,7 @@ export default function Register() {
         setNotice('Account created. Check your email to confirm your address before signing in.')
         return
       }
-      setAuth({ token: res.token, user: res.user })
+      setAuth({ token: res.token, refresh_token: res.refresh_token || '', user: res.user })
       if (res.user.role === 'caregiver') {
         navigate('/caregiver')
       } else {

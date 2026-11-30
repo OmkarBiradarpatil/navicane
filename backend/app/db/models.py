@@ -227,6 +227,57 @@ class SOSSessionTransition(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
+class TelegramLinkToken(Base):
+    __tablename__ = "telegram_link_tokens"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    relationship_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("caregiver_relationships.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    caregiver_user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="LINK_PENDING")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('LINK_PENDING', 'LINKED', 'EXPIRED', 'REVOKED')", name="ck_tg_token_status"),
+    )
+
+
+class TelegramLink(Base):
+    __tablename__ = "telegram_links"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    relationship_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("caregiver_relationships.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    caregiver_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    telegram_user_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    telegram_chat_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    telegram_username: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="LINKED")
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    unlinked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('LINKED', 'UNLINKED', 'REVOKED')", name="ck_tg_link_status"),
+    )
+
+
+class TelegramUpdateReceipt(Base):
+    __tablename__ = "telegram_update_receipts"
+
+    update_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    processed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
 class AuditEvent(Base):
     __tablename__ = "audit_events"
 

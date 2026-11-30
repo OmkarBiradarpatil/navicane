@@ -20,6 +20,15 @@ class Settings(BaseSettings):
     sos_update_interval_minutes: int = 10
     location_freshness_seconds: int = 120
 
+    # Phase 7 — Telegram Bot API (₹0 official Bot API)
+    telegram_enabled: bool = False
+    telegram_bot_token: str = ""
+    telegram_bot_username: str = ""
+    telegram_webhook_secret: str = ""
+    telegram_webhook_url: str = ""
+    telegram_mode: str = "webhook"  # "webhook" | "polling"
+    telegram_linking_ttl_minutes: int = 10
+
     @model_validator(mode="after")
     def validate_security_and_db(self) -> "Settings":
         if not self.database_url.startswith(("postgresql://", "postgresql+psycopg://")):

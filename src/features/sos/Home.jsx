@@ -104,9 +104,12 @@ export default function Home() {
             value={checks.network ? 'Online' : 'Offline'} />
         </div>
 
-        <div style={{ marginTop: 16 }}>
+        <div className="stack" style={{ marginTop: 16 }}>
           <button className="btn btn-secondary" onClick={() => navigate('/countdown', { mode: 'test' })}>
             Test system
+          </button>
+          <button className="btn btn-ghost" onClick={() => navigate('/dashboard')}>
+            Open Live Backend Console
           </button>
         </div>
       </div>

@@ -7,11 +7,11 @@ const AUTH_KEY = 'navicane.auth.v1'
 function loadAuth() {
   try {
     const raw = localStorage.getItem(AUTH_KEY)
-    if (!raw) return { token: '', user: null }
+    if (!raw) return { token: '', refresh_token: '', user: null }
     const parsed = JSON.parse(raw)
-    return { token: parsed.token || '', user: parsed.user || null }
+    return { token: parsed.token || '', refresh_token: parsed.refresh_token || '', user: parsed.user || null }
   } catch {
-    return { token: '', user: null }
+    return { token: '', refresh_token: '', user: null }
   }
 }
 
@@ -66,7 +66,10 @@ export function StoreProvider({ children }) {
   }, [state])
 
   const setAuth = useCallback((nextAuth) => {
-    const val = nextAuth && nextAuth.token ? { token: nextAuth.token, user: nextAuth.user } : { token: '', user: null }
+    const val =
+      nextAuth && nextAuth.token
+        ? { token: nextAuth.token, refresh_token: nextAuth.refresh_token || '', user: nextAuth.user }
+        : { token: '', refresh_token: '', user: null }
     setAuthState(val)
     try {
       if (val.token) localStorage.setItem(AUTH_KEY, JSON.stringify(val))
@@ -75,7 +78,7 @@ export function StoreProvider({ children }) {
   }, [])
 
   const signOut = useCallback(() => {
-    setAuth({ token: '', user: null })
+    setAuth({ token: '', refresh_token: '', user: null })
   }, [setAuth])
 
   // Apply theme to <html>

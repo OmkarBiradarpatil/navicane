@@ -1,7 +1,8 @@
 import hashlib
+import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.audit.service import record_audit_event
@@ -18,11 +19,16 @@ from app.db.models import (
     NotificationDelivery,
     RefreshToken,
     SOSSession,
+    TelegramLink,
+    TelegramLinkToken,
     User,
 )
 from app.db.session import check_db_health, get_db
 from app.events.adapter import ContractNotFrozenError, DeviceEventAdapter
 from app.sos.state_machine import create_sos_session, record_sos_location, stop_location_sharing
+from app.telegram.dispatcher import dispatch_pending_deliveries_for_session
+from app.telegram.handlers import process_telegram_update
+from app.telegram.linking import create_linking_token, revoke_telegram_for_relationship, unlink_telegram
 from app.api.v1.schemas import (
     AuthOut,
     CaregiverInviteIn,
@@ -39,6 +45,8 @@ from app.api.v1.schemas import (
     SOSCreateOut,
     SOSSessionOut,
     SOSStopOut,
+    TelegramLinkIn,
+    TelegramLinkOut,
     UserOut,
 )
 
@@ -369,6 +377,7 @@ def revoke_caregiver(relationship_id: str, current_user: User = Depends(get_curr
     if rel.status != "revoked":
         rel.status = "revoked"
         rel.revoked_at = datetime.now(timezone.utc)
+        revoke_telegram_for_relationship(db, relationship_id=rel.id)
         record_audit_event(
             db,
             actor_user_id=current_user.id,
@@ -380,6 +389,48 @@ def revoke_caregiver(relationship_id: str, current_user: User = Depends(get_curr
     return {"ok": True, "status": rel.status}
 
 
+@router.get("/caregivers/invitations/pending", tags=["caregivers"])
+def list_pending_invitations(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    now = datetime.now(timezone.utc)
+    sent = (
+        db.query(CaregiverInvitation)
+        .filter(CaregiverInvitation.user_id == current_user.id, CaregiverInvitation.status == "pending")
+        .order_by(CaregiverInvitation.created_at.desc())
+        .all()
+    )
+    received = (
+        db.query(CaregiverInvitation, User)
+        .join(User, User.id == CaregiverInvitation.user_id)
+        .filter(
+            CaregiverInvitation.caregiver_email == current_user.email,
+            CaregiverInvitation.status == "pending",
+        )
+        .order_by(CaregiverInvitation.created_at.desc())
+        .all()
+    )
+    return {
+        "sent": [
+            {
+                "id": i.id,
+                "caregiver_email": i.caregiver_email,
+                "status": "expired" if (i.expires_at if i.expires_at.tzinfo else i.expires_at.replace(tzinfo=timezone.utc)) < now else i.status,
+                "expires_at": i.expires_at.isoformat(),
+            }
+            for i in sent
+        ],
+        "received": [
+            {
+                "id": inv.id,
+                "from_email": owner.email,
+                "from_name": owner.full_name,
+                "status": "expired" if (inv.expires_at if inv.expires_at.tzinfo else inv.expires_at.replace(tzinfo=timezone.utc)) < now else inv.status,
+                "expires_at": inv.expires_at.isoformat(),
+            }
+            for inv, owner in received
+        ],
+    }
+
+
 @router.get("/caregivers", tags=["caregivers"])
 def list_caregivers(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     rows = (
@@ -388,12 +439,35 @@ def list_caregivers(current_user: User = Depends(get_current_user), db: Session 
         .filter(CaregiverRelationship.user_id == current_user.id, CaregiverRelationship.status == "active")
         .all()
     )
-    return {
-        "caregivers": [
-            {"link_id": rel.id, "caregiver_id": cg.id, "email": cg.email, "full_name": cg.full_name}
-            for rel, cg in rows
-        ]
-    }
+    caregivers = []
+    for rel, cg in rows:
+        tg = db.query(TelegramLink).filter(TelegramLink.relationship_id == rel.id).first()
+        pending_tok = (
+            db.query(TelegramLinkToken)
+            .filter(TelegramLinkToken.relationship_id == rel.id, TelegramLinkToken.status == "LINK_PENDING")
+            .order_by(TelegramLinkToken.created_at.desc())
+            .first()
+        )
+        if tg and tg.status == "LINKED":
+            tg_state = "LINKED"
+        elif pending_tok:
+            tg_state = "LINK_PENDING"
+        elif tg and tg.status in ("UNLINKED", "REVOKED"):
+            tg_state = tg.status
+        else:
+            tg_state = "NOT_LINKED"
+        caregivers.append(
+            {
+                "link_id": rel.id,
+                "caregiver_id": cg.id,
+                "email": cg.email,
+                "full_name": cg.full_name,
+                "telegram_status": tg_state,
+                "telegram_username": tg.telegram_username if (tg and tg.status == "LINKED") else None,
+                "linking_expires_at": pending_tok.expires_at.isoformat() if pending_tok else None,
+            }
+        )
+    return {"caregivers": caregivers}
 
 
 @router.post("/sos", response_model=SOSCreateOut, status_code=status.HTTP_201_CREATED, tags=["sos"])
@@ -418,7 +492,36 @@ def create_sos(payload: SOSCreateIn, current_user: User = Depends(get_current_us
         captured_at=loc.captured_at if loc else None,
         location_source=loc.source if loc else "phone_gps",
     )
+    if created:
+        settings = get_settings()
+        if settings.telegram_enabled and settings.telegram_bot_token:
+            dispatch_pending_deliveries_for_session(db, session_id=session.id)
     return SOSCreateOut(created=created, session=SOSSessionOut.model_validate(session))
+
+
+@router.get("/sos/history", response_model=list[SOSSessionOut], tags=["sos"])
+def list_sos_history(
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    linked_user_ids = [
+        r.user_id
+        for r in db.query(CaregiverRelationship)
+        .filter(CaregiverRelationship.caregiver_user_id == current_user.id, CaregiverRelationship.status == "active")
+        .all()
+    ]
+    allowed_ids = [current_user.id, *linked_user_ids]
+    sessions = (
+        db.query(SOSSession)
+        .filter(SOSSession.user_id.in_(allowed_ids))
+        .order_by(SOSSession.started_at.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return [SOSSessionOut.model_validate(s) for s in sessions]
 
 
 @router.get("/sos/active", response_model=list[SOSSessionOut], tags=["sos"])
@@ -484,7 +587,13 @@ def submit_location(
 
 
 @router.get("/sos/{session_id}/locations", response_model=list[LocationOut], tags=["locations"])
-def list_locations(session_id: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_locations(
+    session_id: str,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     session = db.get(SOSSession, session_id)
     if not session:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="SOS session not found.")
@@ -503,6 +612,8 @@ def list_locations(session_id: str, current_user: User = Depends(get_current_use
         db.query(LocationRecord)
         .filter(LocationRecord.session_id == session_id)
         .order_by(LocationRecord.received_at.desc())
+        .offset(offset)
+        .limit(limit)
         .all()
     )
     return [LocationOut.model_validate(r) for r in rows]
@@ -542,6 +653,194 @@ def list_session_deliveries(session_id: str, current_user: User = Depends(get_cu
         .all()
     )
     return [DeliveryOut.model_validate(r) for r in rows]
+
+
+@router.get("/deliveries", response_model=list[DeliveryOut], tags=["deliveries"])
+def list_all_deliveries(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    linked_user_ids = [
+        r.user_id
+        for r in db.query(CaregiverRelationship)
+        .filter(CaregiverRelationship.caregiver_user_id == current_user.id, CaregiverRelationship.status == "active")
+        .all()
+    ]
+    allowed_ids = [current_user.id, *linked_user_ids]
+    rows = (
+        db.query(NotificationDelivery)
+        .join(SOSSession, SOSSession.id == NotificationDelivery.session_id)
+        .filter(SOSSession.user_id.in_(allowed_ids))
+        .order_by(NotificationDelivery.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return [DeliveryOut.model_validate(r) for r in rows]
+
+
+@router.post("/telegram/link", response_model=TelegramLinkOut, status_code=status.HTTP_201_CREATED, tags=["telegram"])
+def start_telegram_link(
+    payload: TelegramLinkIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not auth_rate_limiter.allow(f"tg_link:{current_user.id}"):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many linking requests.")
+    try:
+        raw_token, token_row, deep_link = create_linking_token(
+            db, owner_user_id=current_user.id, relationship_id=payload.relationship_id
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return TelegramLinkOut(
+        relationship_id=payload.relationship_id,
+        linking_code=raw_token,
+        status=token_row.status,
+        expires_at=token_row.expires_at,
+        deep_link=deep_link,
+    )
+
+
+@router.get("/telegram/status", tags=["telegram"])
+def telegram_status(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    settings = get_settings()
+    rels = (
+        db.query(CaregiverRelationship)
+        .filter(
+            (CaregiverRelationship.user_id == current_user.id) | (CaregiverRelationship.caregiver_user_id == current_user.id)
+        )
+        .all()
+    )
+    links = []
+    for rel in rels:
+        tg = db.query(TelegramLink).filter(TelegramLink.relationship_id == rel.id).first()
+        links.append(
+            {
+                "relationship_id": rel.id,
+                "relationship_status": rel.status,
+                "telegram_status": tg.status if tg else "NOT_LINKED",
+                "linked_at": tg.linked_at.isoformat() if (tg and tg.status == "LINKED") else None,
+            }
+        )
+    return {
+        "enabled": settings.telegram_enabled,
+        "configured": bool(settings.telegram_enabled and settings.telegram_bot_token),
+        "mode": settings.telegram_mode,
+        "bot_username": settings.telegram_bot_username or None,
+        "links": links,
+    }
+
+
+@router.post("/telegram/unlink/{relationship_id}", tags=["telegram"])
+def unlink_telegram_endpoint(
+    relationship_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        unlink_telegram(db, actor_user_id=current_user.id, relationship_id=relationship_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    return {"ok": True, "status": "UNLINKED"}
+
+
+@router.post("/telegram/webhook", tags=["telegram"])
+async def telegram_webhook(
+    request: Request,
+    x_telegram_bot_api_secret_token: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    settings = get_settings()
+    if not settings.telegram_webhook_secret:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Telegram webhook secret is not configured.")
+    if not x_telegram_bot_api_secret_token or not hmac.compare_digest(
+        x_telegram_bot_api_secret_token, settings.telegram_webhook_secret
+    ):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Telegram webhook secret.")
+
+    update = await request.json()
+    if not isinstance(update, dict) or "update_id" not in update:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Telegram update payload.")
+
+    result = process_telegram_update(db, update=update)
+    return {"ok": True, "result": result}
+
+
+@router.get("/dashboard/summary", tags=["dashboard"])
+def dashboard_summary(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    devices = db.query(Device).filter(Device.owner_user_id == current_user.id).order_by(Device.created_at.desc()).all()
+    latest_last_seen = max((d.last_seen_at for d in devices if d.last_seen_at is not None), default=None)
+
+    linked_user_ids = [
+        r.user_id
+        for r in db.query(CaregiverRelationship)
+        .filter(CaregiverRelationship.caregiver_user_id == current_user.id, CaregiverRelationship.status == "active")
+        .all()
+    ]
+    allowed_ids = [current_user.id, *linked_user_ids]
+    active_sessions = (
+        db.query(SOSSession)
+        .filter(SOSSession.sharing_status == "ACTIVE", SOSSession.user_id.in_(allowed_ids))
+        .order_by(SOSSession.started_at.desc())
+        .all()
+    )
+    latest_session = active_sessions[0] if active_sessions else (
+        db.query(SOSSession).filter(SOSSession.user_id.in_(allowed_ids)).order_by(SOSSession.started_at.desc()).first()
+    )
+
+    latest_location = None
+    latest_delivery = None
+    if latest_session:
+        latest_location = (
+            db.query(LocationRecord)
+            .filter(LocationRecord.session_id == latest_session.id)
+            .order_by(LocationRecord.received_at.desc())
+            .first()
+        )
+        latest_delivery = (
+            db.query(NotificationDelivery)
+            .filter(NotificationDelivery.session_id == latest_session.id)
+            .order_by(NotificationDelivery.created_at.desc())
+            .first()
+        )
+
+    active_caregivers = (
+        db.query(CaregiverRelationship)
+        .filter(CaregiverRelationship.user_id == current_user.id, CaregiverRelationship.status == "active")
+        .all()
+    )
+    tg_linked_count = (
+        db.query(TelegramLink)
+        .filter(
+            TelegramLink.relationship_id.in_([c.id for c in active_caregivers]) if active_caregivers else False,
+            TelegramLink.status == "LINKED",
+        )
+        .count()
+        if active_caregivers
+        else 0
+    )
+
+    settings = get_settings()
+    return {
+        "user": UserOut.model_validate(current_user),
+        "device_count": len(devices),
+        "latest_device_last_seen_at": latest_last_seen.isoformat() if latest_last_seen else None,
+        "active_sos_count": len(active_sessions),
+        "active_sos": SOSSessionOut.model_validate(active_sessions[0]) if active_sessions else None,
+        "latest_sos": SOSSessionOut.model_validate(latest_session) if latest_session else None,
+        "latest_location": LocationOut.model_validate(latest_location) if latest_location else None,
+        "caregiver_count": len(active_caregivers),
+        "telegram_linked_count": tg_linked_count,
+        "telegram_configured": bool(settings.telegram_enabled and settings.telegram_bot_token),
+        "latest_delivery": DeliveryOut.model_validate(latest_delivery) if latest_delivery else None,
+    }
 
 
 @router.get("/audit", tags=["audit"])

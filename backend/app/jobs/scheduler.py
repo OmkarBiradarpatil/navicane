@@ -198,6 +198,11 @@ def process_claimed_job(
         metadata={"session_id": session.id, "deliveries_queued": deliveries_created},
     )
     db.commit()
+
+    if deliveries_created > 0 and settings.telegram_enabled and settings.telegram_bot_token:
+        from app.telegram.dispatcher import dispatch_pending_deliveries_for_session
+        dispatch_pending_deliveries_for_session(db, session_id=session.id)
+
     return {"processed": True, "deliveries_queued": deliveries_created, "next_run_at": next_run.isoformat()}
 
 

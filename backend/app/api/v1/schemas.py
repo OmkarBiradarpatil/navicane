@@ -126,4 +126,20 @@ class DeliveryOut(BaseModel):
     status: str
     attempt_count: int
     error_category: str | None = None
+    last_error: str | None = None
+    provider_ref: str | None = None
+    attempted_at: datetime | None = None
+    completed_at: datetime | None = None
     created_at: datetime
+
+
+class TelegramLinkIn(BaseModel):
+    relationship_id: str
+
+
+class TelegramLinkOut(BaseModel):
+    relationship_id: str
+    linking_code: str
+    status: str
+    expires_at: datetime
+    deep_link: str | None = None
