@@ -25,6 +25,7 @@ export default function Home() {
 
   const caregiverCount = summary ? summary.caregiver_count : state.contacts.length
   const tgLinkedCount = summary ? summary.telegram_linked_count : 0
+  const pendingInvCount = summary ? (summary.pending_invitation_count || 0) : 0
   const hasContacts = caregiverCount > 0
   const hasTrigger = localChecks.trigger || (summary ? summary.device_count > 0 : false)
   const checks = {
@@ -124,8 +125,19 @@ export default function Home() {
         </div>
 
         <div className="status-grid">
-          <StatusTile ok={checks.contacts} icon={<Users size={18} />} label="Caregivers"
-            value={caregiverCount > 0 ? (tgLinkedCount > 0 ? `${caregiverCount} · TG linked` : `${caregiverCount} · Link TG`) : 'None'} />
+          <StatusTile
+            ok={checks.contacts}
+            icon={<Users size={18} />}
+            label="Caregivers"
+            value={
+              caregiverCount > 0
+                ? `${caregiverCount} · ${tgLinkedCount} TG${pendingInvCount > 0 ? ` · ${pendingInvCount} pend` : ''}`
+                : pendingInvCount > 0
+                ? `${pendingInvCount} pending`
+                : 'None'
+            }
+            onClick={() => navigate('/contacts')}
+          />
           <StatusTile ok={checks.location} icon={<MapPin size={18} />} label="Location"
             value={checks.location ? 'On' : 'Off'} />
           <StatusTile ok={checks.trigger} icon={<Radio size={18} />} label="Trigger" value={triggerLabel} />
@@ -237,9 +249,16 @@ export default function Home() {
   )
 }
 
-function StatusTile({ ok, icon, label, value }) {
+function StatusTile({ ok, icon, label, value, onClick }) {
   return (
-    <div className="status-tile">
+    <div
+      className="status-tile"
+      onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } } : undefined}
+      style={onClick ? { cursor: 'pointer' } : undefined}
+    >
       <span className="st-ico">{icon}</span>
       <div className="st-main">
         <div className="st-label">{label}</div>

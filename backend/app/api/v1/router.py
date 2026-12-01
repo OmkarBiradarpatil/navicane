@@ -1054,6 +1054,12 @@ def dashboard_summary(current_user: User = Depends(get_current_user), db: Sessio
         else 0
     )
 
+    pending_inv_count = (
+        db.query(CaregiverInvitation)
+        .filter(CaregiverInvitation.user_id == current_user.id, CaregiverInvitation.status == "pending")
+        .count()
+    )
+
     settings = get_settings()
     return {
         "user": UserOut.model_validate(current_user),
@@ -1064,6 +1070,7 @@ def dashboard_summary(current_user: User = Depends(get_current_user), db: Sessio
         "latest_sos": SOSSessionOut.model_validate(latest_session) if latest_session else None,
         "latest_location": LocationOut.model_validate(latest_location) if latest_location else None,
         "caregiver_count": len(active_caregivers),
+        "pending_invitation_count": pending_inv_count,
         "telegram_linked_count": tg_linked_count,
         "telegram_configured": bool(settings.telegram_enabled and settings.telegram_bot_token),
         "latest_delivery": DeliveryOut.model_validate(latest_delivery) if latest_delivery else None,

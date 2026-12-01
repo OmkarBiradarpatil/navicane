@@ -288,6 +288,48 @@ export default function VirtualDeviceLab() {
     }
   }
 
+  const handleSimulateLocationUpdate = async () => {
+    if (!lastSessionId) return
+    const check = validateCoordinates(simLat, simLon)
+    if (!check.valid) {
+      setLocError(check.error)
+      addEvent('VALIDATION ERROR', check.error, 'vlab-timeline-badge-warn')
+      return
+    }
+    try {
+      await navicaneApi.submitSosLocation(lastSessionId, {
+        latitude: check.lat,
+        longitude: check.lon,
+        accuracy_meters: 8,
+        captured_at: new Date().toISOString(),
+        source: 'simulated_gps',
+      })
+      addEvent(
+        '10M UPDATE (SIMULATED)',
+        `Submitted fresh simulated GPS (${check.lat}, ${check.lon}) to session ${lastSessionId.slice(0, 8)}….`,
+        'vlab-timeline-badge-success'
+      )
+    } catch (err) {
+      addEvent('UPDATE ERROR', err.message || 'Could not submit location update.', 'vlab-timeline-badge-warn')
+    }
+  }
+
+  const handleStopSessionSharing = async () => {
+    if (!lastSessionId) return
+    try {
+      const res = await navicaneApi.stopSosSharing(lastSessionId)
+      setSosActive(false)
+      setPipelineStatus('SHARING STOPPED')
+      addEvent(
+        'SHARING STOPPED',
+        `Location sharing STOPPED for session ${lastSessionId.slice(0, 8)}…. Emergency status preserved: ${res.session?.emergency_status}.`,
+        'vlab-timeline-badge-info'
+      )
+    } catch (err) {
+      addEvent('STOP ERROR', err.message || 'Could not stop location sharing.', 'vlab-timeline-badge-warn')
+    }
+  }
+
   const handleTriggerAssistant = () => {
     setAssistantSpeaking(true)
     const statusMsg = `NAVICANE Virtual Assistant: Cane operational. Obstacle distance is ${obstacleDistance} centimeters. ${
@@ -722,6 +764,27 @@ export default function VirtualDeviceLab() {
               </div>
             </button>
           </div>
+
+          {lastSessionId && (
+            <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ flex: 1, minHeight: 38, fontSize: 12.5 }}
+                onClick={handleSimulateLocationUpdate}
+              >
+                <MapPin size={14} /> Send 10m GPS Update
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                style={{ flex: 1, minHeight: 38, fontSize: 12.5 }}
+                onClick={handleStopSessionSharing}
+              >
+                <Square size={14} /> Stop Sharing
+              </button>
+            </div>
+          )}
         </section>
 
         {/* 7. Scenario Simulation Card */}
