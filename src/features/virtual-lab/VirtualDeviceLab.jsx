@@ -529,7 +529,7 @@ export default function VirtualDeviceLab() {
       <div className="screen" style={{ paddingTop: 8, paddingBottom: 88 }}>
         {/* Description */}
         <p className="hint" style={{ marginTop: 0, marginBottom: 14 }}>
-          Simulate the NAVICANE device, sensors and emergency events.
+          Virtual Device Lab validates software workflows using simulated device events. It does not prove physical ESP32, sensor, electrical, BLE radio or real-world emergency performance.
         </p>
 
         {/* 3. Virtual ESP32 Device Card */}
