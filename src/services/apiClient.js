@@ -92,6 +92,7 @@ export const navicaneApi = {
   inviteCaregiver: (caregiver_email) =>
     apiRequest('/api/v1/caregivers/invitations', { method: 'POST', body: { caregiver_email } }),
   acceptInvitation: (id) => apiRequest(`/api/v1/caregivers/invitations/${id}/accept`, { method: 'POST' }),
+  revokeInvitation: (id) => apiRequest(`/api/v1/caregivers/invitations/${id}/revoke`, { method: 'POST' }),
   revokeCaregiver: (relationship_id) =>
     apiRequest(`/api/v1/caregivers/${relationship_id}/revoke`, { method: 'POST' }),
   getTelegramStatus: () => apiRequest('/api/v1/telegram/status'),

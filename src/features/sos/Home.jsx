@@ -3,13 +3,36 @@ import { Users, MapPin, Radio, Wifi, WifiOff, CheckCircle2, AlertTriangle, Chevr
 import { useRouter } from '../../app/router.jsx'
 import { useStore, readiness } from '../../store/store.jsx'
 import { AppHeader, TabBar } from '../../components/ui/ui.jsx'
+import { navicaneApi } from '../../services/apiClient.js'
 
 const HOLD_MS = 1200
 
 export default function Home() {
   const { navigate } = useRouter()
-  const { state } = useStore()
-  const { ready, checks } = readiness(state)
+  const { state, auth } = useStore()
+  const { checks: localChecks } = readiness(state)
+  const [summary, setSummary] = useState(null)
+
+  useEffect(() => {
+    let mounted = true
+    if (auth?.token) {
+      navicaneApi.getDashboardSummary()
+        .then((data) => { if (mounted) setSummary(data) })
+        .catch(() => {})
+    }
+    return () => { mounted = false }
+  }, [auth?.token])
+
+  const caregiverCount = summary ? summary.caregiver_count : state.contacts.length
+  const tgLinkedCount = summary ? summary.telegram_linked_count : 0
+  const hasContacts = caregiverCount > 0
+  const hasTrigger = localChecks.trigger || (summary ? summary.device_count > 0 : false)
+  const checks = {
+    ...localChecks,
+    contacts: hasContacts,
+    trigger: hasTrigger,
+  }
+  const ready = Boolean(checks.contacts && checks.location && checks.network && checks.trigger)
 
   const [progress, setProgress] = useState(0)
   const holding = useRef(false)
@@ -18,10 +41,16 @@ export default function Home() {
 
   const triggerLabel = state.trigger === 'hold' ? 'Press & hold' : state.trigger === 'bluetooth' ? 'Bluetooth button' : 'Webhook'
 
-  // Nudge the user to finish setting up a trigger they chose but haven't connected.
-  const needsBt = state.trigger === 'bluetooth' && !state.bluetooth.paired
+  // Nudge the user to finish setting up a trigger or caregiver they haven't connected.
+  const needsCaregiver = auth?.token && summary && caregiverCount === 0
+  const needsTelegram = auth?.token && summary && caregiverCount > 0 && tgLinkedCount === 0
+  const needsBt = state.trigger === 'bluetooth' && !state.bluetooth.paired && !(summary?.device_count > 0)
   const needsWh = state.trigger === 'webhook' && !state.webhook.verified
-  const setup = needsBt
+  const setup = needsCaregiver
+    ? { title: 'Add an emergency caregiver', sub: 'Invite a trusted caregiver to receive SOS alerts.', cta: 'Add now', to: '/contacts/new', icon: <Users size={20} /> }
+    : needsTelegram
+    ? { title: 'Link caregiver Telegram', sub: 'Connect @NavicaneCareBot so SOS alerts deliver in real time.', cta: 'Link now', to: '/contacts', icon: <Bell size={20} /> }
+    : needsBt
     ? { title: 'Pair your Bluetooth button', sub: 'Connect it to trigger SOS with one press.', cta: 'Pair now', to: '/trigger/bluetooth', icon: <Radio size={20} /> }
     : needsWh
     ? { title: 'Finish Wi-Fi setup', sub: 'Connect your relay to trigger SOS over the network.', cta: 'Set up', to: '/trigger/webhook', icon: <Wifi size={20} /> }
@@ -95,8 +124,8 @@ export default function Home() {
         </div>
 
         <div className="status-grid">
-          <StatusTile ok={checks.contacts} icon={<Users size={18} />} label="Contacts"
-            value={state.contacts.length ? `${state.contacts.length} added` : 'None'} />
+          <StatusTile ok={checks.contacts} icon={<Users size={18} />} label="Caregivers"
+            value={caregiverCount > 0 ? (tgLinkedCount > 0 ? `${caregiverCount} · TG linked` : `${caregiverCount} · Link TG`) : 'None'} />
           <StatusTile ok={checks.location} icon={<MapPin size={18} />} label="Location"
             value={checks.location ? 'On' : 'Off'} />
           <StatusTile ok={checks.trigger} icon={<Radio size={18} />} label="Trigger" value={triggerLabel} />

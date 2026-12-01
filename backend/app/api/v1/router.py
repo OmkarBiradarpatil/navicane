@@ -464,15 +464,46 @@ def ingest_device_event(
 @router.post("/caregivers/invitations", response_model=CaregiverInviteOut, status_code=status.HTTP_201_CREATED, tags=["caregivers"])
 def invite_caregiver(payload: CaregiverInviteIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     cg_email = payload.caregiver_email.strip().lower()
-    if "@" not in cg_email:
+    if "@" not in cg_email or "." not in cg_email.split("@")[-1]:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Valid caregiver_email is required.")
+    if cg_email == current_user.email.lower():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You cannot invite yourself as a caregiver.")
+
+    now = datetime.now(timezone.utc)
+    cg_user = db.query(User).filter(User.email == cg_email).first()
+    if cg_user:
+        active_rel = (
+            db.query(CaregiverRelationship)
+            .filter(
+                CaregiverRelationship.user_id == current_user.id,
+                CaregiverRelationship.caregiver_user_id == cg_user.id,
+                CaregiverRelationship.status == "active",
+            )
+            .first()
+        )
+        if active_rel:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This caregiver is already active on your account.")
+
+    existing_pending = (
+        db.query(CaregiverInvitation)
+        .filter(
+            CaregiverInvitation.user_id == current_user.id,
+            CaregiverInvitation.caregiver_email == cg_email,
+            CaregiverInvitation.status == "pending",
+        )
+        .first()
+    )
+    if existing_pending:
+        exp = existing_pending.expires_at if existing_pending.expires_at.tzinfo else existing_pending.expires_at.replace(tzinfo=timezone.utc)
+        if exp >= now:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A pending invitation already exists for this email.")
 
     inv = CaregiverInvitation(
         user_id=current_user.id,
         caregiver_email=cg_email,
         invite_code=secrets.token_hex(4).upper(),
         status="pending",
-        expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+        expires_at=now + timedelta(hours=24),
     )
     db.add(inv)
     db.flush()
@@ -486,6 +517,26 @@ def invite_caregiver(payload: CaregiverInviteIn, current_user: User = Depends(ge
     db.commit()
     db.refresh(inv)
     return CaregiverInviteOut.model_validate(inv)
+
+
+@router.post("/caregivers/invitations/{invitation_id}/revoke", tags=["caregivers"])
+def revoke_invitation(invitation_id: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    inv = db.get(CaregiverInvitation, invitation_id)
+    if not inv:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation not found.")
+    if inv.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to revoke this invitation.")
+    if inv.status == "pending":
+        inv.status = "revoked"
+        record_audit_event(
+            db,
+            actor_user_id=current_user.id,
+            entity_type="caregiver_invitation",
+            entity_id=inv.id,
+            action="CAREGIVER_INVITATION_REVOKED",
+        )
+        db.commit()
+    return {"ok": True, "status": inv.status}
 
 
 @router.post("/caregivers/invitations/{invitation_id}/accept", tags=["caregivers"])
