@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { AppHeader, TabBar } from '../../components/ui/ui.jsx'
 import { navicaneApi } from '../../services/apiClient.js'
+import NavicaneMap from '../../components/maps/NavicaneMap.jsx'
 import Esp32Graphic from './Esp32Graphic.jsx'
 import './virtual-lab.css'
 
@@ -608,8 +609,27 @@ export default function VirtualDeviceLab() {
             {locError ? (
               <div style={{ color: '#DC2626', fontSize: 12, marginTop: 4 }}>{locError}</div>
             ) : (
-              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4, wordBreak: 'break-all' }}>
-                OSM Preview: https://www.openstreetmap.org/?mlat={Number(simLat).toFixed(6)}&amp;mlon={Number(simLon).toFixed(6)}#map=16/{Number(simLat).toFixed(6)}/{Number(simLon).toFixed(6)}
+              <div style={{ marginTop: 8 }}>
+                <NavicaneMap
+                  locations={
+                    validateCoordinates(simLat, simLon).valid
+                      ? [
+                          {
+                            id: 'vlab-sim-preview',
+                            latitude: Number(simLat),
+                            longitude: Number(simLon),
+                            accuracy_meters: 10,
+                            source: 'simulated_gps',
+                            freshness: 'FRESH',
+                            captured_at: new Date().toISOString(),
+                          },
+                        ]
+                      : []
+                  }
+                  mode="virtual_lab"
+                  height={200}
+                  showTrail={false}
+                />
               </div>
             )}
           </div>

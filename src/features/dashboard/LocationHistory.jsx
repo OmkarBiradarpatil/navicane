@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { MapPin, AlertTriangle } from 'lucide-react'
 import { AppHeader, Banner, Pill } from '../../components/ui/ui.jsx'
 import { navicaneApi } from '../../services/apiClient.js'
+import NavicaneMap from '../../components/maps/NavicaneMap.jsx'
 import DashboardNav from './DashboardNav.jsx'
 
 export default function LocationHistory() {
@@ -72,6 +73,7 @@ export default function LocationHistory() {
           </div>
         ) : (
           <>
+            <NavicaneMap locations={locations} mode="history" height={260} />
             <div className="list">
               {locations.map((loc) => (
                 <div key={loc.id} className="card">

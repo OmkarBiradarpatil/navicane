@@ -3,6 +3,7 @@ import { ShieldAlert, MapPin, StopCircle, AlertTriangle, RefreshCw, CheckCircle2
 import { AppHeader, Banner, Pill } from '../../components/ui/ui.jsx'
 import { navicaneApi } from '../../services/apiClient.js'
 import { useStore } from '../../store/store.jsx'
+import NavicaneMap from '../../components/maps/NavicaneMap.jsx'
 import DashboardNav from './DashboardNav.jsx'
 
 function osmUrl(lat, lon) {
@@ -165,6 +166,9 @@ export default function ActiveSos() {
                 <span className="v">{active.next_update_at ? new Date(active.next_update_at).toLocaleTimeString() : 'Stopped'}</span>
               </div>
             </div>
+
+            <div className="section-label">Emergency Location Map</div>
+            <NavicaneMap locations={locations} mode="sos" height={250} />
 
             <div className="section-label">Latest Location</div>
             <div className="card" style={{ marginBottom: 14 }}>
