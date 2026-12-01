@@ -67,5 +67,5 @@ test('Virtual Device Lab: Feature Content & Safe Simulation Invariants', () => {
   // Verification that simulated device is isolated from real hardware registries
   assert.doesNotMatch(componentSrc, /navigator\.bluetooth\.requestDevice/, 'Virtual Device Lab must not hijack Web Bluetooth API')
   assert.ok(componentSrc.includes('(Simulated)'), 'All primary events must be marked as Simulated')
-  assert.ok(componentSrc.includes('12.9716° N'), 'Uses Bangalore prototype coordinates as simulated reference')
+  assert.ok(componentSrc.includes('SIMULATED GPS'), 'Uses configurable simulated GPS coordinates')
 })

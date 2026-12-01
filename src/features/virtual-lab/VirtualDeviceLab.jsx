@@ -66,6 +66,32 @@ export default function VirtualDeviceLab() {
   const [seq, setSeq] = useState(1)
   const [lastSessionId, setLastSessionId] = useState(null)
 
+  // --- Configurable Simulated GPS State ---
+  const [simLat, setSimLat] = useState('16.1691')
+  const [simLon, setSimLon] = useState('74.8230')
+  const [locError, setLocError] = useState('')
+  const [pipelineStatus, setPipelineStatus] = useState('READY')
+
+  const validateCoordinates = useCallback((latVal, lonVal) => {
+    const latStr = String(latVal).trim()
+    const lonStr = String(lonVal).trim()
+    if (!latStr || !lonStr) {
+      return { valid: false, error: 'Latitude and longitude are required for simulated GPS.' }
+    }
+    const lat = Number(latStr)
+    const lon = Number(lonStr)
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      return { valid: false, error: 'Coordinates must be valid finite numbers.' }
+    }
+    if (lat < -90 || lat > 90) {
+      return { valid: false, error: 'Latitude must be between -90 and +90.' }
+    }
+    if (lon < -180 || lon > 180) {
+      return { valid: false, error: 'Longitude must be between -180 and +180.' }
+    }
+    return { valid: true, lat, lon, error: '' }
+  }, [])
+
   // Uptime Clock Ticker
   useEffect(() => {
     const timer = setInterval(() => {
@@ -182,11 +208,20 @@ export default function VirtualDeviceLab() {
 
   // --- Device Controls (Events) ---
   const handleTriggerSos = async () => {
+    const check = validateCoordinates(simLat, simLon)
+    if (!check.valid) {
+      setLocError(check.error)
+      setPipelineStatus('LOCATION UNAVAILABLE')
+      addEvent('VALIDATION ERROR', check.error, 'vlab-timeline-badge-warn')
+      return
+    }
+    setLocError('')
     setSosActive(true)
+    setPipelineStatus('SUBMITTING')
     const idempotencyKey = `sim-sos-${Date.now()}`
     addEvent(
       'SOS (SIMULATED)',
-      `EMERGENCY SOS TRIGGERED (Simulated)! Device ID: ${backendDeviceIdentifier}. Coordinates: 12.9716° N, 77.5946° E. Submitting to FastAPI backend...`,
+      `EMERGENCY SOS TRIGGERED (Simulated)! Device ID: ${backendDeviceIdentifier}. Simulated GPS: ${check.lat}, ${check.lon}. Submitting to FastAPI backend...`,
       'vlab-timeline-badge-sos'
     )
 
@@ -203,8 +238,8 @@ export default function VirtualDeviceLab() {
         trigger_source: 'virtual_device_lab',
         idempotency_key: idempotencyKey,
         location: {
-          latitude: 12.9716,
-          longitude: 77.5946,
+          latitude: check.lat,
+          longitude: check.lon,
           accuracy_meters: 10,
           captured_at: new Date().toISOString(),
           source: 'simulated_gps',
@@ -212,6 +247,7 @@ export default function VirtualDeviceLab() {
       })
       const sid = res.session?.id || 'unknown'
       setLastSessionId(sid)
+      setPipelineStatus('PERSISTED')
       addEvent(
         'BACKEND PERSISTED',
         `SOS Session created & persisted: ${sid}. State: ${res.session?.emergency_status}, Sharing: ${res.session?.sharing_status}.`,
@@ -224,21 +260,26 @@ export default function VirtualDeviceLab() {
           const deliveries = await navicaneApi.listSessionDeliveries(sid)
           if (deliveries && deliveries.length > 0) {
             const del = deliveries[0]
+            setPipelineStatus(del.status === 'SENT' ? 'TELEGRAM SENT' : 'TELEGRAM FAILED')
             addEvent(
               'TELEGRAM DISPATCH',
               `Telegram Delivery: Status is ${del.status} (Channel: ${del.channel}). Caregiver alert dispatched.`,
               del.status === 'SENT' ? 'vlab-timeline-badge-success' : 'vlab-timeline-badge-warn'
             )
           } else {
+            setPipelineStatus('BACKEND ACCEPTED')
             addEvent(
               'TELEGRAM',
               'No linked Telegram caregiver found. Link Telegram in Caregivers tab to receive live alerts.',
               'vlab-timeline-badge-info'
             )
           }
-        } catch {}
+        } catch {
+          setPipelineStatus('TELEGRAM FAILED')
+        }
       }, 1200)
     } catch (err) {
+      setPipelineStatus('BACKEND ERROR')
       addEvent(
         'BACKEND ERROR',
         `Failed to persist SOS: ${err.message || 'API error'}`,
@@ -330,7 +371,7 @@ export default function VirtualDeviceLab() {
         step: 5,
         action: () => {
           setSosActive(true)
-          addEvent('SCENARIO [4/8]', 'Step 4: SOS Auto-Dispatched! Coordinates locked: 12.9716° N, 77.5946° E. Status: ACTIVE.', 'vlab-timeline-badge-sos')
+          addEvent('SCENARIO [4/8]', `Step 4: SOS Auto-Dispatched! Simulated GPS: ${simLat}, ${simLon}. Status: ACTIVE.`, 'vlab-timeline-badge-sos')
         },
       },
       {
@@ -471,9 +512,9 @@ export default function VirtualDeviceLab() {
               <MapPin size={18} color="#EA580C" strokeWidth={2.4} />
             </div>
             <div className="vlab-stat-val-sm" style={{ fontSize: '8.5px', lineHeight: 1.2 }}>
-              12.9716° N<br />77.5946° E
+              {simLat || '—'}<br />{simLon || '—'}
             </div>
-            <div className="vlab-stat-label">GPS (Sim)</div>
+            <div className="vlab-stat-label">SIMULATED GPS</div>
           </div>
         </section>
 
@@ -485,6 +526,50 @@ export default function VirtualDeviceLab() {
               <h3 className="vlab-card-title">Sensor Simulation</h3>
               <p className="vlab-card-subtitle">Adjust sensor values or trigger events manually.</p>
             </div>
+          </div>
+
+          {/* Simulated GPS Coordinates */}
+          <div className="vlab-sensor-row">
+            <div className="vlab-sensor-row-header">
+              <div className="vlab-sensor-label-group">
+                <MapPin size={15} color="#EA580C" strokeWidth={2.4} />
+                <span>Simulated GPS (SIMULATED LOCATION)</span>
+              </div>
+              <div className="vlab-value-box">{pipelineStatus}</div>
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+              <input
+                type="number"
+                step="any"
+                min="-90"
+                max="90"
+                value={simLat}
+                onChange={(e) => { setSimLat(e.target.value); setLocError('') }}
+                placeholder="Latitude (-90 to 90)"
+                aria-label="Simulated Latitude"
+                className="input"
+                style={{ flex: 1, padding: '6px 10px', fontSize: 13 }}
+              />
+              <input
+                type="number"
+                step="any"
+                min="-180"
+                max="180"
+                value={simLon}
+                onChange={(e) => { setSimLon(e.target.value); setLocError('') }}
+                placeholder="Longitude (-180 to 180)"
+                aria-label="Simulated Longitude"
+                className="input"
+                style={{ flex: 1, padding: '6px 10px', fontSize: 13 }}
+              />
+            </div>
+            {locError ? (
+              <div style={{ color: '#DC2626', fontSize: 12, marginTop: 4 }}>{locError}</div>
+            ) : (
+              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4, wordBreak: 'break-all' }}>
+                OSM Preview: https://www.openstreetmap.org/?mlat={Number(simLat).toFixed(6)}&amp;mlon={Number(simLon).toFixed(6)}#map=16/{Number(simLat).toFixed(6)}/{Number(simLon).toFixed(6)}
+              </div>
+            )}
           </div>
 
           {/* Obstacle Distance */}
