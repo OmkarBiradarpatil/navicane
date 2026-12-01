@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { AppHeader, TabBar } from '../../components/ui/ui.jsx'
 import { navicaneApi } from '../../services/apiClient.js'
+import { acquireBestDeviceLocation } from '../../services/locationEngine.js'
 import NavicaneMap from '../../components/maps/NavicaneMap.jsx'
 import Esp32Graphic from './Esp32Graphic.jsx'
 import './virtual-lab.css'
@@ -72,6 +73,11 @@ export default function VirtualDeviceLab() {
   const [simLon, setSimLon] = useState('74.8230')
   const [locError, setLocError] = useState('')
   const [pipelineStatus, setPipelineStatus] = useState('READY')
+  const [locationOrigin, setLocationOrigin] = useState('manual_simulation') // 'manual_simulation' | 'browser_geolocation'
+  const [capturedMeta, setCapturedMeta] = useState(null)
+  const [captureState, setCaptureState] = useState('IDLE') // 'IDLE' | 'CAPTURING' | 'CAPTURED' | 'ERROR'
+  const [captureStage, setCaptureStage] = useState('')
+  const [captureError, setCaptureError] = useState('')
 
   const validateCoordinates = useCallback((latVal, lonVal) => {
     const latStr = String(latVal).trim()
@@ -241,9 +247,9 @@ export default function VirtualDeviceLab() {
         location: {
           latitude: check.lat,
           longitude: check.lon,
-          accuracy_meters: 10,
-          captured_at: new Date().toISOString(),
-          source: 'simulated_gps',
+          accuracy_meters: locationOrigin === 'browser_geolocation' && capturedMeta ? capturedMeta.accuracy_meters : null,
+          captured_at: locationOrigin === 'browser_geolocation' && capturedMeta ? capturedMeta.captured_at : new Date().toISOString(),
+          source: locationOrigin === 'browser_geolocation' ? 'simulated_browser_geolocation' : 'simulated_gps',
         },
       })
       const sid = res.session?.id || 'unknown'
@@ -301,9 +307,9 @@ export default function VirtualDeviceLab() {
       await navicaneApi.submitSosLocation(lastSessionId, {
         latitude: check.lat,
         longitude: check.lon,
-        accuracy_meters: 8,
+        accuracy_meters: locationOrigin === 'browser_geolocation' && capturedMeta ? capturedMeta.accuracy_meters : null,
         captured_at: new Date().toISOString(),
-        source: 'simulated_gps',
+        source: locationOrigin === 'browser_geolocation' ? 'simulated_browser_geolocation' : 'simulated_gps',
       })
       addEvent(
         '10M UPDATE (SIMULATED)',
@@ -328,6 +334,34 @@ export default function VirtualDeviceLab() {
       )
     } catch (err) {
       addEvent('STOP ERROR', err.message || 'Could not stop location sharing.', 'vlab-timeline-badge-warn')
+    }
+  }
+
+  const handleCaptureCurrentLocation = async () => {
+    setCaptureState('CAPTURING')
+    setCaptureStage('Requesting permission')
+    setCaptureError('')
+    const res = await acquireBestDeviceLocation({
+      windowMs: 10000,
+      targetAccuracyMeters: 25,
+      onStage: (stg) => setCaptureStage(stg),
+    })
+    if (res.ok) {
+      setSimLat(String(res.location.latitude))
+      setSimLon(String(res.location.longitude))
+      setLocationOrigin('browser_geolocation')
+      setCapturedMeta(res.location)
+      setCaptureState('CAPTURED')
+      setLocError('')
+      addEvent(
+        'REAL LOCATION CAPTURED',
+        `Captured ${res.location.latitude.toFixed(6)}, ${res.location.longitude.toFixed(6)} (${res.location.quality.label}: ±${res.location.accuracy_meters != null ? Math.round(res.location.accuracy_meters) : '?'}m) via ${res.location.source}.`,
+        'vlab-timeline-badge-success'
+      )
+    } else {
+      setCaptureState('ERROR')
+      setCaptureError(res.error)
+      addEvent('LOCATION CAPTURE FAILED', res.error, 'vlab-timeline-badge-warn')
     }
   }
 
@@ -571,23 +605,82 @@ export default function VirtualDeviceLab() {
             </div>
           </div>
 
-          {/* Simulated GPS Coordinates */}
+          {/* Simulated GPS Coordinates + Real Location Injection */}
           <div className="vlab-sensor-row">
             <div className="vlab-sensor-row-header">
               <div className="vlab-sensor-label-group">
                 <MapPin size={15} color="#EA580C" strokeWidth={2.4} />
-                <span>Simulated GPS (SIMULATED LOCATION)</span>
+                <span>
+                  {locationOrigin === 'browser_geolocation'
+                    ? 'REAL DEVICE LOCATION CAPTURED (SIMULATED TEST)'
+                    : 'Simulated GPS (MANUAL SIMULATION)'}
+                </span>
               </div>
               <div className="vlab-value-box">{pipelineStatus}</div>
             </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+
+            {/* Real Location Injection Box */}
+            <div
+              style={{
+                marginTop: 8,
+                padding: '10px 12px',
+                borderRadius: 10,
+                border: '1px solid var(--border, rgba(255,255,255,0.12))',
+                background: 'rgba(59, 130, 246, 0.06)',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 12.5 }}>REAL LOCATION INJECTION</div>
+                  <div className="muted" style={{ fontSize: 11.5 }}>
+                    Capture your current device location and inject it into this simulated emergency test.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ width: 'auto', minHeight: 36, padding: '6px 12px', fontSize: 12.5 }}
+                  disabled={captureState === 'CAPTURING'}
+                  onClick={handleCaptureCurrentLocation}
+                >
+                  <MapPin size={14} />{' '}
+                  {captureState === 'CAPTURING'
+                    ? captureStage || 'Acquiring…'
+                    : captureState === 'CAPTURED' || captureState === 'ERROR'
+                    ? 'Retry Current Location'
+                    : 'USE MY CURRENT LOCATION'}
+                </button>
+              </div>
+
+              {captureState === 'CAPTURED' && capturedMeta && (
+                <div style={{ marginTop: 8, fontSize: 12, display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                  <span><strong>Status:</strong> CAPTURED</span>
+                  <span>
+                    <strong>Accuracy:</strong>{' '}
+                    {capturedMeta.accuracy_meters != null
+                      ? `±${Math.round(capturedMeta.accuracy_meters)} m (${capturedMeta.quality?.label})`
+                      : 'Unavailable'}
+                  </span>
+                  <span><strong>Source:</strong> {capturedMeta.source}</span>
+                  <span><strong>Time:</strong> {new Date(capturedMeta.captured_at).toLocaleTimeString()}</span>
+                </div>
+              )}
+
+              {captureState === 'ERROR' && captureError && (
+                <div style={{ marginTop: 8, fontSize: 12, color: '#DC2626', fontWeight: 600 }}>
+                  {captureError}
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
               <input
                 type="number"
                 step="any"
                 min="-90"
                 max="90"
                 value={simLat}
-                onChange={(e) => { setSimLat(e.target.value); setLocError('') }}
+                onChange={(e) => { setSimLat(e.target.value); setLocError(''); setLocationOrigin('manual_simulation') }}
                 placeholder="Latitude (-90 to 90)"
                 aria-label="Simulated Latitude"
                 className="input"
@@ -599,7 +692,7 @@ export default function VirtualDeviceLab() {
                 min="-180"
                 max="180"
                 value={simLon}
-                onChange={(e) => { setSimLon(e.target.value); setLocError('') }}
+                onChange={(e) => { setSimLon(e.target.value); setLocError(''); setLocationOrigin('manual_simulation') }}
                 placeholder="Longitude (-180 to 180)"
                 aria-label="Simulated Longitude"
                 className="input"
@@ -618,10 +711,10 @@ export default function VirtualDeviceLab() {
                             id: 'vlab-sim-preview',
                             latitude: Number(simLat),
                             longitude: Number(simLon),
-                            accuracy_meters: 10,
-                            source: 'simulated_gps',
+                            accuracy_meters: locationOrigin === 'browser_geolocation' && capturedMeta ? capturedMeta.accuracy_meters : null,
+                            source: locationOrigin === 'browser_geolocation' ? 'simulated_browser_geolocation' : 'simulated_gps',
                             freshness: 'FRESH',
-                            captured_at: new Date().toISOString(),
+                            captured_at: locationOrigin === 'browser_geolocation' && capturedMeta ? capturedMeta.captured_at : new Date().toISOString(),
                           },
                         ]
                       : []

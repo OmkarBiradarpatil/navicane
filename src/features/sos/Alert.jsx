@@ -1,37 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { MapPin, Check, X, CheckCircle2, AlertTriangle, RefreshCw, Home as HomeIcon, ShieldOff } from 'lucide-react'
+import {
+  MapPin,
+  Check,
+  X,
+  CheckCircle2,
+  AlertTriangle,
+  Home as HomeIcon,
+  ShieldOff,
+  ShieldAlert,
+  ExternalLink,
+  Clock,
+} from 'lucide-react'
 import { useRouter } from '../../app/router.jsx'
 import { useStore } from '../../store/store.jsx'
 import { sendAlert, getMockLocation } from '../../services/alertService.js'
 import { navicaneApi } from '../../services/apiClient.js'
-import { initials } from '../../components/ui/ui.jsx'
-
-function captureBrowserGps(timeoutMs = 6000) {
-  return new Promise((resolve) => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      resolve({ ok: false, reason: 'Geolocation API not supported' })
-      return
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        resolve({
-          ok: true,
-          location: {
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
-            accuracy_meters: typeof pos.coords.accuracy === 'number' ? pos.coords.accuracy : null,
-            captured_at: new Date(pos.timestamp || Date.now()).toISOString(),
-            source: 'phone_gps',
-          },
-        })
-      },
-      (err) => {
-        resolve({ ok: false, reason: err?.message || 'GPS permission denied or unavailable' })
-      },
-      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 0 }
-    )
-  })
-}
+import { acquireBestDeviceLocation } from '../../services/locationEngine.js'
+import NavicaneMap from '../../components/maps/NavicaneMap.jsx'
+import { Pill, initials } from '../../components/ui/ui.jsx'
 
 export default function Alert() {
   const { navigate, params } = useRouter()
@@ -41,9 +27,12 @@ export default function Alert() {
   const preview = params.view // 'progress' | 'success' | 'partial'
 
   const [phase, setPhase] = useState('progress') // progress | result
+  const [activeStage, setActiveStage] = useState(1) // 1..5
+  const [gpsStage, setGpsStage] = useState('Requesting permission')
+  const [capturedLoc, setCapturedLoc] = useState(null)
+  const [gpsError, setGpsError] = useState('')
   const [contactStatus, setContactStatus] = useState({}) // id -> 'ok' | 'fail'
   const [locLabel, setLocLabel] = useState('')
-  const [stage, setStage] = useState('locating')
   const [result, setResult] = useState(null)
   const [backendSession, setBackendSession] = useState(null)
   const [deliveries, setDeliveries] = useState([])
@@ -62,7 +51,8 @@ export default function Alert() {
 
   useEffect(() => {
     if (preview === 'progress') {
-      setPhase('progress'); setStage('sending')
+      setPhase('progress')
+      setActiveStage(4)
       setContactStatus({ [contacts[0]?.id]: 'ok' })
       return
     }
@@ -72,39 +62,56 @@ export default function Alert() {
       const delivered = results.filter((r) => r.ok).length
       setResult({ outcome: forced, delivered, total: contacts.length, results, location: getMockLocation() })
       setPhase('result')
+      setActiveStage(5)
       return
     }
 
-    // Real backend-connected SOS flow when authenticated and not a local dry-run test
     if (auth?.token && !isTest) {
-      if (triggeredRef.current) return
-      triggeredRef.current = true
       let alive = true
 
       ;(async () => {
-        setStage('locating')
+        setActiveStage(2)
         const gps = state.settings.shareLocation
-          ? await captureBrowserGps(6000)
-          : { ok: false, reason: 'Location sharing disabled in settings' }
+          ? await acquireBestDeviceLocation({
+              windowMs: 6000,
+              targetAccuracyMeters: 25,
+              onStage: (stg) => { if (alive) setGpsStage(stg) },
+            })
+          : { ok: false, error: 'Location sharing disabled in settings' }
 
         if (!alive) return
         if (gps.ok) {
-          setLocLabel(`${gps.location.latitude.toFixed(5)}, ${gps.location.longitude.toFixed(5)} (±${Math.round(gps.location.accuracy_meters || 0)}m)`)
+          setCapturedLoc(gps.location)
+          setGpsError('')
+          const accTxt = gps.location.accuracy_meters != null ? `±${Math.round(gps.location.accuracy_meters)}m` : 'accuracy unknown'
+          setLocLabel(`${gps.location.latitude.toFixed(5)}, ${gps.location.longitude.toFixed(5)} (${accTxt})`)
         } else {
-          setLocLabel(`Location unavailable (${gps.reason})`)
+          setCapturedLoc(null)
+          setGpsError(gps.error || 'Location unavailable')
+          setLocLabel(`Location unavailable (${gps.error || 'unavailable'})`)
         }
 
-        setStage('sending')
+        setActiveStage(3)
         try {
           const idem = `home-sos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
           const res = await navicaneApi.createSos({
             trigger_source: state.trigger === 'bluetooth' ? 'ble_button' : 'app',
             idempotency_key: idem,
-            location: gps.ok ? gps.location : null,
+            location: gps.ok
+              ? {
+                  latitude: gps.location.latitude,
+                  longitude: gps.location.longitude,
+                  accuracy_meters: gps.location.accuracy_meters,
+                  captured_at: gps.location.captured_at,
+                  source: gps.location.source,
+                }
+              : null,
           })
           if (!alive) return
           const sess = res.session
           setBackendSession(sess)
+
+          setActiveStage(4)
           const delList = await navicaneApi.listSessionDeliveries(sess.id).catch(() => [])
           if (!alive) return
           setDeliveries(Array.isArray(delList) ? delList : [])
@@ -122,6 +129,7 @@ export default function Alert() {
               ? { label: `${gps.location.latitude.toFixed(5)}, ${gps.location.longitude.toFixed(5)}` }
               : { label: 'Location unavailable' },
           })
+          setActiveStage(5)
           setPhase('result')
 
           if (!loggedRef.current) {
@@ -147,6 +155,7 @@ export default function Alert() {
 
     // Test-mode / unauthenticated dry-run
     let alive = true
+    setActiveStage(2)
     sendAlert({
       contacts,
       forceOutcome: undefined,
@@ -155,13 +164,14 @@ export default function Alert() {
       test: isTest,
       onStep: (s) => {
         if (!alive) return
-        if (s.stage === 'locating') setStage('locating')
-        if (s.stage === 'sending') { setStage('sending'); if (s.location) setLocLabel(s.location.label) }
+        if (s.stage === 'locating') setActiveStage(2)
+        if (s.stage === 'sending') { setActiveStage(4); if (s.location) setLocLabel(s.location.label) }
         if (s.stage === 'contact') setContactStatus((cs) => ({ ...cs, [s.contact.id]: s.ok ? 'ok' : 'fail' }))
       },
     }).then((r) => {
       if (!alive) return
       setResult(r)
+      setActiveStage(5)
       setPhase('result')
       if (!loggedRef.current) {
         loggedRef.current = true
@@ -182,11 +192,18 @@ export default function Alert() {
   useEffect(() => {
     if (!backendSession || backendSession.sharing_status !== 'ACTIVE' || !auth?.token) return
     const intervalId = setInterval(async () => {
-      const gps = await captureBrowserGps(6000)
+      const gps = await acquireBestDeviceLocation({ windowMs: 6000, targetAccuracyMeters: 25 })
       if (gps.ok) {
         try {
-          await navicaneApi.submitSosLocation(backendSession.id, gps.location)
-          setLocLabel(`${gps.location.latitude.toFixed(5)}, ${gps.location.longitude.toFixed(5)} (auto 10m update)`)
+          await navicaneApi.submitSosLocation(backendSession.id, {
+            latitude: gps.location.latitude,
+            longitude: gps.location.longitude,
+            accuracy_meters: gps.location.accuracy_meters,
+            captured_at: gps.location.captured_at,
+            source: gps.location.source,
+          })
+          setCapturedLoc(gps.location)
+          setLocLabel(`${gps.location.latitude.toFixed(5)}, ${gps.location.longitude.toFixed(5)} (10m auto update)`)
           await refreshDeliveries(backendSession.id)
         } catch {}
       }
@@ -198,13 +215,22 @@ export default function Alert() {
     if (!backendSession || updatingLoc) return
     setUpdatingLoc(true)
     try {
-      const gps = await captureBrowserGps(6000)
+      const gps = await acquireBestDeviceLocation({ windowMs: 8000, targetAccuracyMeters: 25 })
       if (gps.ok) {
-        await navicaneApi.submitSosLocation(backendSession.id, gps.location)
-        setLocLabel(`${gps.location.latitude.toFixed(5)}, ${gps.location.longitude.toFixed(5)} (updated now)`)
+        await navicaneApi.submitSosLocation(backendSession.id, {
+          latitude: gps.location.latitude,
+          longitude: gps.location.longitude,
+          accuracy_meters: gps.location.accuracy_meters,
+          captured_at: gps.location.captured_at,
+          source: gps.location.source,
+        })
+        setCapturedLoc(gps.location)
+        setGpsError('')
+        const accTxt = gps.location.accuracy_meters != null ? `±${Math.round(gps.location.accuracy_meters)}m` : 'accuracy unknown'
+        setLocLabel(`${gps.location.latitude.toFixed(5)}, ${gps.location.longitude.toFixed(5)} (${accTxt}, updated now)`)
         await refreshDeliveries(backendSession.id)
       } else {
-        setBackendError(gps.reason)
+        setGpsError(gps.error)
       }
     } catch (err) {
       setBackendError(err.message || 'Unable to submit location update.')
@@ -226,96 +252,157 @@ export default function Alert() {
     }
   }
 
+  const stages = [
+    { id: 1, title: 'SOS Activated', desc: 'Emergency trigger accepted' },
+    { id: 2, title: 'Capturing Location', desc: capturedLoc ? `${capturedLoc.quality?.label} (±${Math.round(capturedLoc.accuracy_meters || 0)}m)` : gpsError || gpsStage },
+    { id: 3, title: 'Creating Emergency Session', desc: backendSession ? `Session ${backendSession.id.slice(0, 8)}… persisted` : 'Persisting in NAVICANE backend' },
+    { id: 4, title: 'Notifying Caregivers', desc: deliveries.length > 0 ? `${deliveries.filter((d) => d.status === 'SENT').length}/${deliveries.length} Telegram alerts sent` : 'Dispatching Telegram alerts' },
+    { id: 5, title: 'SOS Active', desc: backendSession ? 'Backend confirmed active emergency' : isTest ? 'System test complete' : 'Awaiting confirmation' },
+  ]
+
   if (phase === 'progress') {
     return (
-      <div className="screen" style={{ paddingTop: 28 }}>
-        <h1 className="title">{isTest ? 'Running system test' : 'Sending SOS alert'}</h1>
-        <p className="lead">
-          {isTest ? 'Checking everything works — no one is alerted.' : 'Capturing fresh GPS and notifying your authorized caregivers.'}
-        </p>
-
-        <div className="alert-status">
-          <span className="spinner" />
-          <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: 700, fontSize: 15 }}>
-              {stage === 'locating' ? 'Getting your location…' : 'Dispatching Telegram alerts…'}
-            </div>
-            <div className="muted" style={{ fontSize: 13 }}>
-              {locLabel || 'High-accuracy GPS (6s timeout)'}
+      <div className="screen" style={{ paddingTop: 18 }} role="status" aria-live="polite">
+        <div
+          className="card"
+          style={{
+            borderColor: '#DC2626',
+            background: 'rgba(220, 38, 38, 0.08)',
+            marginBottom: 14,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+          }}
+        >
+          <ShieldAlert size={28} color="#DC2626" />
+          <div>
+            <h1 className="title" style={{ margin: 0, fontSize: 20 }}>
+              {isTest ? 'NAVICANE SYSTEM TEST' : 'NAVICANE EMERGENCY SOS'}
+            </h1>
+            <div className="muted" style={{ fontSize: 12.5 }}>
+              {isTest ? 'Dry-run verification — no real alerts sent' : 'Executing live emergency response pipeline…'}
             </div>
           </div>
         </div>
 
-        {!auth?.token && (
-          <div className="list">
-            {contacts.map((c) => {
-              const st = contactStatus[c.id]
+        {/* 5-Stage Progress Tracker */}
+        <div className="card" style={{ marginBottom: 14 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {stages.map((st) => {
+              const done = activeStage > st.id
+              const current = activeStage === st.id
               return (
-                <div key={c.id} className="row">
-                  <div className="avatar">{initials(c.name)}</div>
-                  <div className="row-main">
-                    <div className="row-title">{c.name}</div>
-                    <div className="row-sub">{c.phone || c.email || 'Authorized caregiver'}</div>
-                  </div>
-                  <span className={`state-ico ${st === 'ok' ? 'ok' : st === 'fail' ? 'fail' : 'wait'}`}>
-                    {st === 'ok' ? <Check size={16} /> : st === 'fail' ? <X size={16} /> : <span className="spinner" />}
+                <div key={st.id} style={{ display: 'flex', alignItems: 'center', gap: 10, opacity: activeStage < st.id ? 0.45 : 1 }}>
+                  <span
+                    className={`state-ico ${done ? 'ok' : current ? 'wait' : ''}`}
+                    style={{ width: 26, height: 26, flexShrink: 0 }}
+                  >
+                    {done ? <Check size={14} /> : current ? <span className="spinner" /> : <Clock size={14} />}
                   </span>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 700, fontSize: 13.5 }}>{st.title}</div>
+                    <div className="muted" style={{ fontSize: 12 }}>{st.desc}</div>
+                  </div>
                 </div>
               )
             })}
           </div>
-        )}
+        </div>
+
+        {/* Location Progress Panel */}
+        <div className="card" style={{ marginBottom: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <strong style={{ fontSize: 13.5 }}>Location Status</strong>
+            <Pill tone={capturedLoc ? capturedLoc.quality?.tone || 'ok' : 'warn'}>
+              {capturedLoc ? capturedLoc.quality?.label : 'ACQUIRING'}
+            </Pill>
+          </div>
+          <div className="muted" style={{ fontSize: 12.5 }}>
+            {locLabel || gpsStage}
+          </div>
+        </div>
       </div>
     )
   }
 
   const allOk = result?.outcome === 'success'
+  const sentCount = deliveries.filter((d) => d.status === 'SENT').length
+
   return (
-    <div className="screen" style={{ paddingTop: 24 }}>
-      <div className={`result-head ${allOk ? 'ok' : 'partial'}`}>
+    <div className="screen" style={{ paddingTop: 18 }} aria-live="polite">
+      <div className={`result-head ${backendError ? 'partial' : allOk ? 'ok' : 'partial'}`} style={{ marginBottom: 14 }}>
         <div className="result-ico">
           {allOk ? <CheckCircle2 size={32} /> : <AlertTriangle size={32} />}
         </div>
-        <h1 className="title" style={{ margin: '0 0 4px' }}>
+        <h1 className="title" style={{ margin: '0 0 4px', fontSize: 22 }}>
           {backendError
-            ? 'SOS encountered an error'
+            ? 'SOS Error'
             : isTest
-            ? 'Test complete'
-            : allOk
-            ? 'Emergency SOS sent'
-            : 'SOS recorded'}
+            ? 'System Test Complete'
+            : 'NAVICANE SOS ACTIVE'}
         </h1>
-        <p className="lead" style={{ margin: 0 }}>
+        <p className="lead" style={{ margin: 0, fontSize: 13.5 }}>
           {backendError
             ? backendError
             : isTest
             ? 'Everything is working. No real alerts were sent.'
             : backendSession
-            ? `Session ${backendSession.id.slice(0, 8)}… · ${result?.delivered || 0} of ${result?.total || 0} Telegram alerts delivered.`
-            : allOk
-            ? `All ${result?.total || 0} contacts were reached.`
+            ? `Session ${backendSession.id.slice(0, 8)}… · ${sentCount} of ${deliveries.length} Telegram alerts delivered.`
             : `${result?.delivered || 0} of ${result?.total || 0} contacts reached.`}
         </p>
       </div>
+
+      {/* Location Panel + MapLibre Preview */}
+      {capturedLoc && (
+        <NavicaneMap
+          locations={[
+            {
+              id: 'sos-live-loc',
+              latitude: capturedLoc.latitude,
+              longitude: capturedLoc.longitude,
+              accuracy_meters: capturedLoc.accuracy_meters,
+              captured_at: capturedLoc.captured_at,
+              source: capturedLoc.source,
+              freshness: 'FRESH',
+            },
+          ]}
+          mode="sos"
+          height={190}
+          showTrail={false}
+        />
+      )}
 
       {backendSession && (
         <div className="card" style={{ marginBottom: 12 }}>
           <div className="kv"><span className="k">Emergency State</span><span className="v">{backendSession.emergency_status}</span></div>
           <div className="kv"><span className="k">Location Sharing</span><span className="v">{backendSession.sharing_status}</span></div>
-          <div className="kv"><span className="k">Location</span><span className="v">{locLabel || backendSession.location_availability}</span></div>
-          <div className="kv"><span className="k">10-Min Auto Update</span><span className="v">{backendSession.sharing_status === 'ACTIVE' ? 'Active (foreground + Celery)' : 'Stopped'}</span></div>
+          <div className="kv">
+            <span className="k">Location</span>
+            <span className="v">{locLabel || backendSession.location_availability}</span>
+          </div>
+          {capturedLoc && (
+            <div className="kv">
+              <span className="k">Source & Quality</span>
+              <span className="v">{capturedLoc.source} ({capturedLoc.quality?.label})</span>
+            </div>
+          )}
+          <div className="kv">
+            <span className="k">10-Min Auto Update</span>
+            <span className="v">{backendSession.sharing_status === 'ACTIVE' ? 'Active (foreground + Celery)' : 'Stopped'}</span>
+          </div>
         </div>
       )}
 
+      {/* Caregiver Notification Panel */}
       {deliveries.length > 0 && (
-        <div className="list">
+        <div className="list" style={{ marginBottom: 12 }}>
           {deliveries.map((d) => (
             <div key={d.id} className="row">
               <div className="avatar">TG</div>
               <div className="row-main">
                 <div className="row-title">Caregiver {d.caregiver_user_id.slice(0, 8)}…</div>
                 <div className="row-sub">
-                  {d.status === 'SENT' ? 'Telegram message delivered' : d.last_error || d.status}
+                  {d.status === 'SENT' ? 'Telegram alert delivered' : d.last_error || d.status}
                 </div>
               </div>
               <span className={`state-ico ${d.status === 'SENT' ? 'ok' : 'fail'}`}>
@@ -343,8 +430,13 @@ export default function Alert() {
         </div>
       )}
 
-      <div className="mt-auto" style={{ paddingTop: 18 }}>
+      <div className="mt-auto" style={{ paddingTop: 14 }}>
         <div className="btn-stack">
+          {backendSession && (
+            <button className="btn btn-primary" onClick={() => navigate('/sos/live')}>
+              <ExternalLink size={18} /> Open Active SOS Console
+            </button>
+          )}
           {backendSession && backendSession.sharing_status === 'ACTIVE' && (
             <>
               <button className="btn btn-secondary" onClick={handleSendFreshGps} disabled={updatingLoc}>
