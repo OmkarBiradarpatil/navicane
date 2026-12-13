@@ -1,7 +1,7 @@
 // Canonical NAVICANE /api/v1/* HTTP client.
 // Never fabricates fallback mock data when backend requests fail.
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/+$/, '')
+const API_BASE = ((import.meta.env && import.meta.env.VITE_API_BASE_URL) || 'http://localhost:8000').replace(/\/+$/, '')
 const AUTH_KEY = 'navicane.auth.v1'
 
 export function getApiBaseUrl() {

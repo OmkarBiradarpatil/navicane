@@ -10,6 +10,14 @@ export const CHAR_DEVICE_STATUS_UUID = '0000fe63-6e61-7669-6361-6e6500000000'
 export const CHAR_SOS_EVENT_UUID = '0000fe64-6e61-7669-6361-6e6500000000'
 export const CHAR_BUTTON_EVENT_UUID = '0000fe65-6e61-7669-6361-6e6500000000'
 
+export const CHARACTERISTIC_SPECS = Object.freeze([
+  { key: 'SENSOR_TELEMETRY', uuid: CHAR_SENSOR_TELEMETRY_UUID, label: 'FE61 SENSOR_TELEMETRY', notify: true, write: false, required: true },
+  { key: 'DEVICE_CONTROL',   uuid: CHAR_DEVICE_CONTROL_UUID,   label: 'FE62 DEVICE_CONTROL',   notify: false, write: true, required: true },
+  { key: 'DEVICE_STATUS',    uuid: CHAR_DEVICE_STATUS_UUID,    label: 'FE63 DEVICE_STATUS',    notify: true, write: false, required: true },
+  { key: 'SOS_EVENT',        uuid: CHAR_SOS_EVENT_UUID,        label: 'FE64 SOS_EVENT',        notify: true, write: false, required: true },
+  { key: 'BUTTON_EVENT',     uuid: CHAR_BUTTON_EVENT_UUID,     label: 'FE65 BUTTON_EVENT',     notify: true, write: false, required: true },
+])
+
 export const MESSAGE_TYPES = Object.freeze([
   'SENSOR_TELEMETRY',
   'ENVIRONMENT_STATE',
@@ -19,6 +27,7 @@ export const MESSAGE_TYPES = Object.freeze([
   'ACTUATOR_STATUS',
   'DEVICE_STATUS',
   'BUTTON_EVENT',
+  'FALL_CONFIRMATION_REQUIRED',
   'SOS_EVENT',
   'ASSISTANT_EVENT',
   'DEVICE_CONTROL',
@@ -167,5 +176,23 @@ export function isValidSosEvent(decodedResult) {
     decodedResult.ok &&
     decodedResult.frame &&
     decodedResult.frame.type === 'SOS_EVENT'
+  )
+}
+
+export function isValidButtonEvent(decodedResult) {
+  return Boolean(
+    decodedResult &&
+    decodedResult.ok &&
+    decodedResult.frame &&
+    decodedResult.frame.type === 'BUTTON_EVENT'
+  )
+}
+
+export function isValidDeviceStatus(decodedResult) {
+  return Boolean(
+    decodedResult &&
+    decodedResult.ok &&
+    decodedResult.frame &&
+    decodedResult.frame.type === 'DEVICE_STATUS'
   )
 }

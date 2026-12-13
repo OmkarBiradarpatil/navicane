@@ -195,7 +195,7 @@ def process_telegram_update(db: Session, *, update: dict, bot_client: TelegramBo
             db,
             actor_user_id=None,
             entity_type="telegram_command",
-            entity_id=cmd,
+            entity_id=cmd[:64],
             action="TELEGRAM_AUTHZ_DENIED",
         )
         db.commit()

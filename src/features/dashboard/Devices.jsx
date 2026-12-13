@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Radio, Plus, AlertTriangle } from 'lucide-react'
+import { Radio, Plus, AlertTriangle, Bluetooth as BtIcon } from 'lucide-react'
 import { AppHeader, Banner, Pill } from '../../components/ui/ui.jsx'
+import { useRouter } from '../../app/router.jsx'
 import { navicaneApi } from '../../services/apiClient.js'
+import { bleConnectionManager } from '../../devices/ble/bleConnectionManager.js'
 import DashboardNav from './DashboardNav.jsx'
 
 export default function Devices() {
+  const { navigate } = useRouter()
   const [devices, setDevices] = useState([])
+  const [ble, setBle] = useState(() => bleConnectionManager.getSnapshot())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [identifier, setIdentifier] = useState('')
@@ -25,6 +29,7 @@ export default function Devices() {
   }, [])
 
   useEffect(() => { load() }, [load])
+  useEffect(() => bleConnectionManager.subscribe(setBle), [])
 
   async function handlePair(e) {
     e.preventDefault()
@@ -54,6 +59,24 @@ export default function Devices() {
         <p className="lead">Registered smart canes owned by your account. Telemetry is shown only when reported by the backend.</p>
 
         {error && <Banner tone="warn" icon={<AlertTriangle size={18} />}>{error}</Banner>}
+
+        <div className="card" style={{ marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <BtIcon size={18} color="var(--primary)" />
+              <strong>Physical ESP32 (Web Bluetooth)</strong>
+            </div>
+            <Pill tone={ble.isConnected ? 'ok' : 'neutral'}>{ble.connectionState}</Pill>
+          </div>
+          <p className="hint" style={{ marginTop: 0 }}>
+            {ble.isConnected
+              ? `Connected to ${ble.deviceName} with BLE notifications active.`
+              : 'Connect directly to a physical NAVICANE ESP32 over Chrome Web Bluetooth.'}
+          </p>
+          <button type="button" className="btn btn-primary" onClick={() => navigate('/trigger/bluetooth')}>
+            <BtIcon size={18} /> {ble.isConnected ? 'Manage ESP32 Connection' : 'Connect ESP32'}
+          </button>
+        </div>
 
         <form onSubmit={handlePair} className="card" style={{ marginBottom: 16 }}>
           <div className="section-label" style={{ marginTop: 0 }}>Register Device</div>

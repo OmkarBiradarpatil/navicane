@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ShieldAlert, MapPin, StopCircle, AlertTriangle, RefreshCw, CheckCircle2 } from 'lucide-react'
 import { AppHeader, Banner, Pill } from '../../components/ui/ui.jsx'
 import { navicaneApi } from '../../services/apiClient.js'
+import { bleConnectionManager } from '../../devices/ble/bleConnectionManager.js'
 import { useStore } from '../../store/store.jsx'
 import NavicaneMap from '../../components/maps/NavicaneMap.jsx'
 import DashboardNav from './DashboardNav.jsx'
@@ -109,6 +110,7 @@ export default function ActiveSos() {
     setStatusMsg('')
     try {
       const res = await navicaneApi.stopSosSharing(sessionId)
+      await bleConnectionManager.resetDeviceToNormal()
       setConfirmStopId(null)
       setStatusMsg(
         res.already_stopped

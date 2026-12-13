@@ -31,10 +31,51 @@ import EnvironmentAwareness from '../features/environment/EnvironmentAwareness.j
 import AlertCenter from '../features/alerts/AlertCenter.jsx'
 import VirtualDeviceLab from '../features/virtual-lab/VirtualDeviceLab.jsx'
 import { BackButton } from '../components/ui/ui.jsx'
+import FallConfirmationModal from '../components/ble/FallConfirmationModal.jsx'
+import { voiceFallController } from '../services/voiceFallConfirmation.js'
+import { voiceAlertGuidance } from '../services/voiceAlertGuidance.js'
+import { bleConnectionManager } from '../devices/ble/bleConnectionManager.js'
+import { navicaneApi } from '../services/apiClient.js'
 
 export default function App() {
   const { path, params, navigate } = useRouter()
   const { state, auth, setAuth, seedDemo } = useStore()
+
+  useEffect(() => {
+    voiceFallController.start()
+    voiceAlertGuidance.start()
+    return () => {
+      voiceFallController.stop()
+      voiceAlertGuidance.stop()
+    }
+  }, [])
+
+  // When Telegram caregiver (or user) stops sharing on an active SOS session,
+  // reset the ESP32 and app back to normal monitoring.
+  useEffect(() => {
+    if (!auth?.token) return
+    let activeSessionId = bleConnectionManager.getSnapshot().backendSosSessionId
+    const unsub = bleConnectionManager.subscribe((snap) => {
+      activeSessionId = snap.backendSosSessionId
+    })
+    const timer = setInterval(async () => {
+      if (!activeSessionId || document.visibilityState !== 'visible') return
+      try {
+        const session = await navicaneApi.getSos(activeSessionId)
+        if (session && session.sharing_status === 'STOPPED') {
+          await bleConnectionManager.resetDeviceToNormal()
+          const h = window.location.hash
+          if (h.includes('/sos/live') || h.includes('/countdown')) {
+            navigate('/home')
+          }
+        }
+      } catch {}
+    }, 5000)
+    return () => {
+      unsub()
+      clearInterval(timer)
+    }
+  }, [auth?.token, navigate])
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search)
@@ -74,9 +115,13 @@ export default function App() {
   }, [path, state.onboarded, auth, navigate])
 
   // A connected embedded SOS device (BLE or Wi-Fi relay) fires here.
-  // Treat it exactly like pressing the on-screen SOS button.
-  useEffect(() => onDeviceTrigger(() => {
+  // If FE64 already persisted a real backend SOS session, open Active SOS Console directly.
+  useEffect(() => onDeviceTrigger((evt) => {
     const h = window.location.hash
+    if (evt?.sosPersisted && evt?.backendSession?.id) {
+      if (!h.includes('/sos/live')) navigate('/sos/live')
+      return
+    }
     if (!h.includes('/countdown') && !h.includes('/alert')) navigate('/countdown')
   }), [navigate])
 
@@ -127,5 +172,10 @@ export default function App() {
       )
   }
 
-  return <div className="app">{screen}</div>
+  return (
+    <div className="app">
+      {screen}
+      <FallConfirmationModal />
+    </div>
+  )
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Users, MapPin, Radio, Wifi, WifiOff, CheckCircle2, AlertTriangle, ChevronRight, Activity, Bell } from 'lucide-react'
+import { Users, MapPin, Radio, Wifi, WifiOff, CheckCircle2, AlertTriangle, ChevronRight, Activity, Bell, Bluetooth as BtIcon } from 'lucide-react'
 import { useRouter } from '../../app/router.jsx'
 import { useStore, readiness } from '../../store/store.jsx'
 import { AppHeader, TabBar } from '../../components/ui/ui.jsx'
@@ -196,7 +196,7 @@ export default function Home() {
             <div>
               <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text)' }}>Environmental Awareness</div>
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                State: {state.bluetooth?.connected ? 'MONITORING' : 'UNKNOWN (Offline)'}
+                State: {state.bluetooth?.paired ? 'MONITORING' : 'UNKNOWN (Offline)'}
               </div>
             </div>
           </div>
@@ -236,6 +236,9 @@ export default function Home() {
         </button>
 
         <div className="stack" style={{ marginTop: 16 }}>
+          <button className="btn btn-primary" onClick={() => navigate('/trigger/bluetooth')}>
+            <BtIcon size={18} /> {state.bluetooth?.paired ? `ESP32 Connected (${state.bluetooth.deviceName || 'Navicane-Cane'})` : 'Connect ESP32 (Bluetooth)'}
+          </button>
           <button className="btn btn-secondary" onClick={() => navigate('/countdown', { mode: 'test' })}>
             Test system
           </button>

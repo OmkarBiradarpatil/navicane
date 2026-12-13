@@ -1,12 +1,22 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { Activity, Bluetooth, BluetoothOff, AlertTriangle, CheckCircle2, Radio, RefreshCw } from 'lucide-react'
 import { TabBar, BackButton } from '../../components/ui/ui.jsx'
-import { bleSupported, connectNavicaneTelemetry } from '../../devices/ble/ble.js'
+import { bleSupported, bleConnectionManager, BLE_STATES } from '../../devices/ble/ble.js'
 import { createMockTelemetryController, DEFAULT_MOCK_CHANNELS } from '../../devices/ble/mockTelemetry.js'
 
 const CHANNELS = ['FRONT', 'LEFT', 'RIGHT', 'DOWNWARD']
 const HISTORY_LIMIT = 30
 const STALE_THRESHOLD_MS = 1500
+const FALL_STATE_NAMES = [
+  'NORMAL',
+  'CHANGE_DETECTED',
+  'VERIFY_ORIENTATION',
+  'VERIFY_INACTIVITY',
+  'VOICE_CONFIRMATION',
+  'CANCELLED',
+  'MANUAL_SOS',
+  'AUTO_SOS',
+]
 
 function RollingChart({ history, channel }) {
   const validPoints = history.filter((pt) => pt[channel] !== null && pt[channel] !== undefined)
@@ -65,11 +75,13 @@ export default function SensorMonitor() {
   const [lastError, setLastError] = useState(null)
   const [events, setEvents] = useState([])
   const [sensors, setSensors] = useState({})
+  const [gyroStatus, setGyroStatus] = useState(null)
   const [history, setHistory] = useState([])
   const [mockCfg, setMockCfg] = useState(DEFAULT_MOCK_CHANNELS)
 
-  const bleConnRef = useRef(null)
   const mockCtrlRef = useRef(null)
+  const lastSeqRef = useRef(-1)
+  const lastAlertIdRef = useRef(null)
 
   const pushEvent = useCallback((msg) => {
     setEvents((prev) => [{ id: Date.now() + Math.random(), at: new Date().toLocaleTimeString(), msg }, ...prev].slice(0, 8))
@@ -90,8 +102,38 @@ export default function SensorMonitor() {
   }, [])
 
   useEffect(() => {
+    const unsub = bleConnectionManager.subscribe((snap) => {
+      if (mode !== 'ble') return
+      const mapped = snap.isConnected
+        ? 'connected'
+        : snap.connectionState === BLE_STATES.CONNECTING ||
+            snap.connectionState === BLE_STATES.SELECTING_DEVICE ||
+            snap.connectionState === BLE_STATES.WAITING_FOR_PERMISSION ||
+            snap.connectionState === BLE_STATES.DISCOVERING_SERVICE ||
+            snap.connectionState === BLE_STATES.DISCOVERING_CHARACTERISTICS ||
+            snap.connectionState === BLE_STATES.SUBSCRIBING_NOTIFICATIONS
+          ? 'connecting'
+          : 'disconnected'
+      setConnState(mapped)
+      setDeviceName(snap.deviceName || 'Not connected')
+      if (snap.errorMessage) setLastError(snap.errorMessage)
+      if (snap.lastDeviceStatus) {
+        setGyroStatus(snap.lastDeviceStatus)
+      }
+      if (snap.lastAlertEvent && snap.lastAlertEvent.eventId !== lastAlertIdRef.current) {
+        lastAlertIdRef.current = snap.lastAlertEvent.eventId
+        pushEvent(`${snap.lastAlertEvent.event} (${snap.lastAlertEvent.dir}) [${snap.lastAlertEvent.sev}]`)
+      }
+      if (snap.lastTelemetry && snap.lastTelemetry.type === 'SENSOR_TELEMETRY' && snap.lastTelemetry.seq !== lastSeqRef.current) {
+        lastSeqRef.current = snap.lastTelemetry.seq
+        handleFrame(snap.lastTelemetry)
+      }
+    })
+    return unsub
+  }, [mode, handleFrame])
+
+  useEffect(() => {
     return () => {
-      if (bleConnRef.current) bleConnRef.current.disconnect()
       if (mockCtrlRef.current) mockCtrlRef.current.disconnect()
     }
   }, [])
@@ -100,20 +142,9 @@ export default function SensorMonitor() {
     setLastError(null)
     if (mockCtrlRef.current) mockCtrlRef.current.disconnect()
     setMode('ble')
+    lastSeqRef.current = -1
     try {
-      const conn = await connectNavicaneTelemetry({
-        onTelemetry: handleFrame,
-        onError: (err) => {
-          setLastError(err)
-          pushEvent(`Error: ${err}`)
-        },
-        onStateChange: (st) => {
-          setConnState(st)
-          pushEvent(`BLE state: ${st}`)
-        },
-      })
-      bleConnRef.current = conn
-      setDeviceName(conn.deviceName)
+      await bleConnectionManager.connect()
     } catch (e) {
       setConnState('disconnected')
       setLastError(e?.message || 'BLE connection failed')
@@ -123,7 +154,6 @@ export default function SensorMonitor() {
 
   const startMock = () => {
     setLastError(null)
-    if (bleConnRef.current) bleConnRef.current.disconnect()
     setMode('mock')
     setDeviceName('Mock-Navicane-Sim')
     if (!mockCtrlRef.current) {
@@ -143,9 +173,8 @@ export default function SensorMonitor() {
   }
 
   const disconnectAll = () => {
-    if (bleConnRef.current) {
-      bleConnRef.current.disconnect()
-      bleConnRef.current = null
+    if (mode === 'ble') {
+      bleConnectionManager.disconnect()
     }
     if (mockCtrlRef.current) {
       mockCtrlRef.current.disconnect()
@@ -207,7 +236,17 @@ export default function SensorMonitor() {
               Last communication: {lastCommMs ? new Date(lastCommMs).toLocaleTimeString() : 'Never'}
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button className="btn btn-primary" onClick={connectRealBle} disabled={!isWebBleSupported || connState === 'connecting'} style={{ flex: 1, minWidth: 110 }}>
+              <button
+                className="btn btn-primary"
+                onClick={connectRealBle}
+                disabled={!isWebBleSupported || connState === 'connecting' || (mode === 'ble' && connState === 'connected')}
+                style={{
+                  flex: 1,
+                  minWidth: 110,
+                  opacity: mode === 'ble' && connState === 'connected' ? 0.45 : 1,
+                  cursor: mode === 'ble' && connState === 'connected' ? 'not-allowed' : undefined,
+                }}
+              >
                 Connect ESP32
               </button>
               <button className="btn btn-secondary" onClick={startMock} style={{ flex: 1, minWidth: 100 }}>
@@ -223,7 +262,7 @@ export default function SensorMonitor() {
           <div className="status-grid">
             {CHANNELS.map((ch) => {
               const s = sensors[ch]
-              const isStale = s ? (now - s.timestampMs > STALE_THRESHOLD_MS && mode === 'ble') : false
+              const isStale = s && lastCommMs ? (now - lastCommMs > STALE_THRESHOLD_MS && mode === 'ble') : false
               const isDeg = s?.health === 'DEG'
               const isInvalid = !s || s.distanceCm === null || s.quality !== 'OK'
               const statusLabel = isDeg ? 'DEGRADED' : (isStale ? 'STALE' : (s?.quality || 'NO DATA'))
@@ -246,6 +285,49 @@ export default function SensorMonitor() {
                 </div>
               )
             })}
+          </div>
+
+          {/* MPU6050 Gyro & Tilt Card (from FE63 DEVICE_STATUS) */}
+          <div className="card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <span style={{ fontWeight: 700, fontSize: 13 }}>MPU6050 Gyro &amp; Tilt</span>
+              <span style={{ fontSize: 11, fontWeight: 700, color: gyroStatus?.mpu ? 'var(--lime)' : 'var(--muted)' }}>
+                {mode === 'mock' ? 'SIMULATED' : (gyroStatus?.mpu ? 'OK' : 'OFFLINE / NO DATA')}
+              </span>
+            </div>
+            <div className="status-grid" style={{ gap: 8 }}>
+              <div style={{ background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 8 }}>
+                <div style={{ fontSize: 11, color: 'var(--muted)' }}>Tilt Angle</div>
+                <div style={{ fontSize: 17, fontWeight: 800 }}>
+                  {typeof gyroStatus?.tilt === 'number' ? `${gyroStatus.tilt.toFixed(1)}°` : '--'}
+                </div>
+              </div>
+              <div style={{ background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 8 }}>
+                <div style={{ fontSize: 11, color: 'var(--muted)' }}>Fall State</div>
+                <div style={{ fontSize: 13, fontWeight: 700, marginTop: 3 }}>
+                  {typeof gyroStatus?.fall === 'number' ? (FALL_STATE_NAMES[gyroStatus.fall] || `STATE_${gyroStatus.fall}`) : '--'}
+                </div>
+                {gyroStatus?.fall === 3 && (
+                  <div style={{ fontSize: 10.5, color: 'var(--muted)', marginTop: 2 }}>
+                    Waiting 40s inactivity before voice prompt
+                  </div>
+                )}
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 8 }}>
+              {[
+                { label: 'Gyro X', val: gyroStatus?.gx },
+                { label: 'Gyro Y', val: gyroStatus?.gy },
+                { label: 'Gyro Z', val: gyroStatus?.gz },
+              ].map((g) => (
+                <div key={g.label} style={{ background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 8 }}>
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>{g.label}</div>
+                  <div style={{ fontSize: 14, fontWeight: 700 }}>
+                    {typeof g.val === 'number' ? `${g.val.toFixed(1)} °/s` : '--'}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
 
           {/* Mock Controls */}
