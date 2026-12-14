@@ -1,5 +1,11 @@
 # NAVICANE Android Companion Application
 
+> [!IMPORTANT]
+> **Download Android APK (Public Release):**
+> - **Release Page:** [NAVICANE Android Releases](https://github.com/OmkarBiradarpatil/navicane/releases/tag/android-v1.0.0)
+> - **Direct APK Download:** [`app-release.apk`](https://github.com/OmkarBiradarpatil/navicane/releases/download/android-v1.0.0/app-release.apk)
+> - **SHA-256 Checksum:** [`SHA256SUMS.txt`](https://github.com/OmkarBiradarpatil/navicane/releases/download/android-v1.0.0/SHA256SUMS.txt)
+
 **Package ID:** `com.navicane.app`  
 **Operating Mode:** Foreground-Only (BLE + GPS active while app is open)  
 **Supported Android:** Android 8.0+ (API 26–34)
