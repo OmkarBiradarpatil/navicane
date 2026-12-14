@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../../core/theme/navicane_theme.dart';
 import '../../services/ble_service.dart';
 import '../../services/permission_service.dart';
-import '../../shared/widgets/status_badge.dart';
 
 class BleDiagnosticsScreen extends StatelessWidget {
   const BleDiagnosticsScreen({super.key});
@@ -110,24 +109,25 @@ class _DiagRowCard extends StatelessWidget {
             const SizedBox(height: 10),
             ...rows.map(
               (r) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(
-                      width: 132,
-                      child: Text(
-                        r.$1,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: NavicaneColors.inkSecondary,
-                        ),
+                    Text(
+                      r.$1,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: NavicaneColors.inkSecondary,
                       ),
                     ),
-                    Expanded(
-                      child: StatusBadge(
-                        label: r.$2,
-                        tone: BadgeTone.neutral,
+                    const SizedBox(height: 2),
+                    Text(
+                      r.$2,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: NavicaneColors.inkPrimary,
                       ),
                     ),
                   ],

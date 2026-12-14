@@ -103,30 +103,30 @@ void main() {
     });
   }
 
-  testWidgets('Core screens render cleanly at 360x640 with 1.4x text scale',
-      (tester) async {
-    const size = Size(360, 640);
-    tester.view.physicalSize = size;
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
+  final screens = <(String, Widget)>[
+    ('PermissionsScreen', const PermissionsScreen()),
+    ('HomeDashboardScreen', HomeDashboardScreen(onOpenSosTab: () {})),
+    ('EmergencySosScreen', const EmergencySosScreen()),
+    ('BleDiagnosticsScreen', const BleDiagnosticsScreen()),
+    ('SettingsScreen', const SettingsScreen()),
+  ];
 
-    final screens = [
-      const PermissionsScreen(),
-      HomeDashboardScreen(onOpenSosTab: () {}),
-      const EmergencySosScreen(),
-      const BleDiagnosticsScreen(),
-      const SettingsScreen(),
-    ];
+  for (final entry in screens) {
+    testWidgets('${entry.$1} renders cleanly at 360x640 with 1.4x text scale',
+        (tester) async {
+      const size = Size(360, 640);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
 
-    for (final screen in screens) {
       await tester.pumpWidget(
-        _wrapWithProviders(screen, size: size, textScale: 1.4),
+        _wrapWithProviders(entry.$2, size: size, textScale: 1.4),
       );
       await tester.pump();
       expect(tester.takeException(), isNull);
-    }
-  });
+    });
+  }
 }
