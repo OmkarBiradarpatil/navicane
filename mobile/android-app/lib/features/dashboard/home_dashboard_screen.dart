@@ -37,8 +37,8 @@ class HomeDashboardScreen extends StatelessWidget {
           'NAVICANE',
           style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.8),
         ),
-        actions: [
-          const Padding(
+        actions: const [
+          Padding(
             padding: EdgeInsets.only(right: 12),
             child: StatusBadge(
               label: 'FOREGROUND',
