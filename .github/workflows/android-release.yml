@@ -134,7 +134,9 @@ jobs:
             ## NAVICANE Android Companion (${{ github.ref_name }})
 
             - **Package ID:** `com.navicane.app`
-            - **Supported Android:** Android 8.0+ (API 26–34)
+            - **Minimum Android:** API 26 (Android 8.0+)
+            - **Target Android API:** 34
+            - **Compile SDK:** 35
             - **Operating Mode:** Foreground-Only (BLE + GPS active while app is open)
             - **Signed Release:** `${{ steps.signing.outputs.signed }}`
 
