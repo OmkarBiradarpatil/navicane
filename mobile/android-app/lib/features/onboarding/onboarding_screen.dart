@@ -12,13 +12,13 @@ class OnboardingScreen extends StatelessWidget {
       body: SafeArea(
         child: Column(
           children: [
-            Expanded(
+            const Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                padding: EdgeInsets.fromLTRB(24, 20, 24, 20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'Welcome to NAVICANE',
                       style: TextStyle(
                         fontSize: 28,
@@ -26,8 +26,8 @@ class OnboardingScreen extends StatelessWidget {
                         color: NavicaneColors.inkPrimary,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    const Text(
+                    SizedBox(height: 8),
+                    Text(
                       'Your foreground Android companion for the ESP32 smart cane, live GPS, and caregiver SOS alerts.',
                       style: TextStyle(
                         fontSize: 15,
@@ -35,22 +35,22 @@ class OnboardingScreen extends StatelessWidget {
                         height: 1.4,
                       ),
                     ),
-                    const SizedBox(height: 24),
-                    const _OnboardingTile(
+                    SizedBox(height: 24),
+                    _OnboardingTile(
                       icon: Icons.bluetooth_searching,
                       title: 'Real ESP32 BLE GATT v1',
                       body:
                           'Connects directly to your NAVICANE cane (FE60–FE65) to receive obstacle telemetry, device status, and physical SOS button events.',
                     ),
-                    const SizedBox(height: 12),
-                    const _OnboardingTile(
+                    SizedBox(height: 12),
+                    _OnboardingTile(
                       icon: Icons.my_location,
                       title: 'Fresh Foreground GPS & 10-Min Updates',
                       body:
                           'Acquires fresh coordinates when SOS is triggered and shares updates every 10 minutes while the app stays open and sharing is active.',
                     ),
-                    const SizedBox(height: 12),
-                    const _OnboardingTile(
+                    SizedBox(height: 12),
+                    _OnboardingTile(
                       icon: Icons.info_outline,
                       title: 'Foreground-Only Operating Mode',
                       body:
