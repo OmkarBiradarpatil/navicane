@@ -94,7 +94,14 @@ jobs:
           path: mobile/android-app/build-debug.txt
 
       - name: Build release APK
-        run: flutter build apk --release
+        run: set -o pipefail; flutter build apk --release 2>&1 | tee build-release.txt
+
+      - name: Upload release build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-build-release-log
+          path: mobile/android-app/build-release.txt
 
       - name: Validate APK & compute SHA-256
         run: |
