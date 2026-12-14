@@ -1,0 +1,2 @@
+-keep class com.navicane.app.** { *; }
+-dontwarn com.navicane.app.**
