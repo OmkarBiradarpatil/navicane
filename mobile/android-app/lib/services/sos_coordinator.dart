@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../core/config/app_config.dart';
 import '../models/api_models.dart';
 import '../models/ble_models.dart';
@@ -25,6 +27,37 @@ class PendingSosSubmission {
     required this.attemptCount,
   });
 
+  factory PendingSosSubmission.fromJson(Map<String, dynamic> json) {
+    final locJson = json['location'] as Map<String, dynamic>?;
+    return PendingSosSubmission(
+      idempotencyKey: json['idempotencyKey'] as String,
+      triggerSource: json['triggerSource'] as String,
+      deviceId: json['deviceId'] as String?,
+      location: locJson != null
+          ? LocationIn(
+              latitude: (locJson['latitude'] as num).toDouble(),
+              longitude: (locJson['longitude'] as num).toDouble(),
+              accuracyMeters: (locJson['accuracy_meters'] as num?)?.toDouble(),
+              capturedAt: locJson['captured_at'] != null
+                  ? DateTime.tryParse(locJson['captured_at'] as String)
+                  : null,
+              source: (locJson['source'] as String?) ?? 'phone_gps',
+            )
+          : null,
+      createdAtUtc: DateTime.parse(json['createdAtUtc'] as String),
+      attemptCount: (json['attemptCount'] as num).toInt(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'idempotencyKey': idempotencyKey,
+        'triggerSource': triggerSource,
+        if (deviceId != null) 'deviceId': deviceId,
+        if (location != null) 'location': location!.toJson(),
+        'createdAtUtc': createdAtUtc.toUtc().toIso8601String(),
+        'attemptCount': attemptCount,
+      };
+
   final String idempotencyKey;
   final String triggerSource;
   final String? deviceId;
@@ -45,6 +78,7 @@ class PendingSosSubmission {
 abstract class SosBackendGateway {
   Future<SosCreateOut> createSos(SosCreateIn request);
   Future<SosSessionOut> getSosSession(String sessionId);
+  Future<List<SosSessionOut>> listActiveSos();
   Future<LocationOut> submitLocation(String sessionId, LocationIn location);
   Future<SosStopOut> stopSosSharing(String sessionId);
   Future<List<DeliveryOut>> listSessionDeliveries(String sessionId);
@@ -62,6 +96,9 @@ class ApiClientSosGateway implements SosBackendGateway {
   @override
   Future<SosSessionOut> getSosSession(String sessionId) =>
       _apiClient.getSosSession(sessionId);
+
+  @override
+  Future<List<SosSessionOut>> listActiveSos() => _apiClient.listActiveSos();
 
   @override
   Future<LocationOut> submitLocation(String sessionId, LocationIn location) =>
@@ -85,6 +122,8 @@ class SosCoordinator extends ChangeNotifier {
     required LocationService locationService,
   })  : _gateway = gateway,
         _locationService = locationService;
+
+  static const _keyPendingSos = 'navicane_pending_offline_sos';
 
   final SosBackendGateway _gateway;
   final LocationService _locationService;
@@ -116,6 +155,50 @@ class SosCoordinator extends ChangeNotifier {
       _activeSession!.isSharingActive &&
       _sharingConsentGranted &&
       _isForegroundActive;
+
+  Future<void> initialize({required bool isAuthenticated}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final rawPending = prefs.getString(_keyPendingSos);
+      if (rawPending != null && rawPending.isNotEmpty) {
+        _pendingOfflineSos = PendingSosSubmission.fromJson(
+          jsonDecode(rawPending) as Map<String, dynamic>,
+        );
+        _phase = SosDeliveryPhase.unconfirmedOfflineRetrying;
+        _statusMessage =
+            'Pending unconfirmed SOS restored from previous session. Tap Retry or wait for auto-retry.';
+        _scheduleOfflineRetry();
+      }
+    } catch (_) {}
+
+    if (isAuthenticated) {
+      try {
+        final activeList = await _gateway.listActiveSos();
+        if (activeList.isNotEmpty) {
+          _activeSession = activeList.first;
+          _phase = SosDeliveryPhase.confirmed;
+          await refreshDeliveries();
+          if (_activeSession!.isSharingActive &&
+              _sharingConsentGranted &&
+              _isForegroundActive) {
+            _startTenMinuteLocationLoop();
+          }
+        }
+      } catch (_) {}
+    }
+    notifyListeners();
+  }
+
+  Future<void> _persistPendingSos(PendingSosSubmission? submission) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (submission == null) {
+        await prefs.remove(_keyPendingSos);
+      } else {
+        await prefs.setString(_keyPendingSos, jsonEncode(submission.toJson()));
+      }
+    } catch (_) {}
+  }
 
   void setSharingConsent(bool granted) {
     _sharingConsentGranted = granted;
@@ -212,6 +295,7 @@ class SosCoordinator extends ChangeNotifier {
         ),
       );
       _pendingOfflineSos = null;
+      await _persistPendingSos(null);
       _retryTimer?.cancel();
       _activeSession = result.session;
       _phase = SosDeliveryPhase.confirmed;
@@ -229,6 +313,7 @@ class SosCoordinator extends ChangeNotifier {
     } on ApiException catch (e) {
       if (e.isNetworkError) {
         _pendingOfflineSos = submission;
+        await _persistPendingSos(submission);
         _phase = SosDeliveryPhase.unconfirmedOfflineRetrying;
         _statusMessage =
             'Emergency delivery NOT confirmed (network unavailable). Retrying safely with same session key.';
@@ -238,8 +323,9 @@ class SosCoordinator extends ChangeNotifier {
         _statusMessage = 'SOS submission rejected: ${e.message}';
       }
       notifyListeners();
-    } catch (e) {
+    } catch (_) {
       _pendingOfflineSos = submission;
+      await _persistPendingSos(submission);
       _phase = SosDeliveryPhase.unconfirmedOfflineRetrying;
       _statusMessage =
           'Emergency delivery NOT confirmed. Retrying safely.';

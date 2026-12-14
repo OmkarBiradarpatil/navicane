@@ -5,6 +5,44 @@ import '../core/config/app_config.dart';
 import '../models/ble_models.dart';
 import 'ble_telemetry_parser.dart';
 
+enum GattDiscoveryState {
+  notStarted,
+  discovering,
+  serviceFound,
+  serviceMissing,
+  failed,
+}
+
+class BleDiagnosticSnapshot {
+  const BleDiagnosticSnapshot({
+    required this.adapterStateLabel,
+    required this.connectionStatus,
+    required this.gattDiscoveryState,
+    required this.subscribedCharacteristics,
+    required this.negotiatedMtu,
+    required this.discoveredCount,
+    this.connectedDeviceName,
+    this.connectedDeviceId,
+    this.lastEventSummary,
+    this.lastTelemetryAtUtc,
+    this.lastProtocolError,
+    this.statusMessage,
+  });
+
+  final String adapterStateLabel;
+  final BleConnectionStatus connectionStatus;
+  final GattDiscoveryState gattDiscoveryState;
+  final List<String> subscribedCharacteristics;
+  final int? negotiatedMtu;
+  final int discoveredCount;
+  final String? connectedDeviceName;
+  final String? connectedDeviceId;
+  final String? lastEventSummary;
+  final DateTime? lastTelemetryAtUtc;
+  final String? lastProtocolError;
+  final String? statusMessage;
+}
+
 class BleService extends ChangeNotifier {
   BleService();
 
@@ -13,11 +51,15 @@ class BleService extends ChangeNotifier {
 
   final List<DiscoveredBleDevice> _discoveredDevices = [];
   final Map<String, BluetoothDevice> _rawDevices = {};
+  final List<String> _subscribedCharacteristics = [];
 
   BleConnectionStatus _status = BleConnectionStatus.idle;
+  GattDiscoveryState _gattDiscoveryState = GattDiscoveryState.notStarted;
+  String _adapterStateLabel = 'UNKNOWN';
   String? _statusMessage;
   String? _connectedDeviceId;
   String? _connectedDeviceName;
+  int? _negotiatedMtu;
   bool _userRequestedDisconnect = false;
   bool _isForegroundActive = true;
 
@@ -30,6 +72,8 @@ class BleService extends ChangeNotifier {
   ButtonEventFrame? _latestButtonEvent;
   FallConfirmationFrame? _pendingFallConfirmation;
   String? _lastProtocolError;
+  String? _lastEventSummary;
+  DateTime? _lastTelemetryAtUtc;
   int _outgoingCommandSeq = 1;
 
   StreamSubscription<BluetoothAdapterState>? _adapterSub;
@@ -43,11 +87,15 @@ class BleService extends ChangeNotifier {
   void Function(BleParseResult result)? onTelemetryForBackend;
 
   BleConnectionStatus get status => _status;
+  GattDiscoveryState get gattDiscoveryState => _gattDiscoveryState;
   String? get statusMessage => _statusMessage;
   String? get connectedDeviceId => _connectedDeviceId;
   String? get connectedDeviceName => _connectedDeviceName;
   List<DiscoveredBleDevice> get discoveredDevices =>
       List.unmodifiable(_discoveredDevices);
+  List<String> get subscribedCharacteristics =>
+      List.unmodifiable(_subscribedCharacteristics);
+  int? get negotiatedMtu => _negotiatedMtu;
   SensorTelemetryFrame? get latestTelemetry => _latestTelemetry;
   EnvironmentStateFrame? get latestEnvironment => _latestEnvironment;
   DeviceStatusFrame? get latestDeviceStatus => _latestDeviceStatus;
@@ -55,7 +103,24 @@ class BleService extends ChangeNotifier {
   FallConfirmationFrame? get pendingFallConfirmation =>
       _pendingFallConfirmation;
   String? get lastProtocolError => _lastProtocolError;
+  String? get lastEventSummary => _lastEventSummary;
+  DateTime? get lastTelemetryAtUtc => _lastTelemetryAtUtc;
   bool get isConnected => _status == BleConnectionStatus.connected;
+
+  BleDiagnosticSnapshot get diagnostics => BleDiagnosticSnapshot(
+        adapterStateLabel: _adapterStateLabel,
+        connectionStatus: _status,
+        gattDiscoveryState: _gattDiscoveryState,
+        subscribedCharacteristics: subscribedCharacteristics,
+        negotiatedMtu: _negotiatedMtu,
+        discoveredCount: _discoveredDevices.length,
+        connectedDeviceName: _connectedDeviceName,
+        connectedDeviceId: _connectedDeviceId,
+        lastEventSummary: _lastEventSummary,
+        lastTelemetryAtUtc: _lastTelemetryAtUtc,
+        lastProtocolError: _lastProtocolError,
+        statusMessage: _statusMessage,
+      );
 
   void setForegroundActive(bool active) {
     _isForegroundActive = active;
@@ -68,6 +133,7 @@ class BleService extends ChangeNotifier {
   Future<void> initializeAdapterListener() async {
     await _adapterSub?.cancel();
     _adapterSub = FlutterBluePlus.adapterState.listen((state) {
+      _adapterStateLabel = state.name.toUpperCase();
       if (state == BluetoothAdapterState.unavailable) {
         _setStatus(
           BleConnectionStatus.bluetoothUnavailable,
@@ -82,6 +148,8 @@ class BleService extends ChangeNotifier {
           (_status == BleConnectionStatus.bluetoothDisabled ||
               _status == BleConnectionStatus.bluetoothUnavailable)) {
         _setStatus(BleConnectionStatus.idle, 'Bluetooth is ready.');
+      } else {
+        notifyListeners();
       }
     });
   }
@@ -90,6 +158,7 @@ class BleService extends ChangeNotifier {
     if (!_isForegroundActive) return;
 
     final adapterState = await FlutterBluePlus.adapterState.first;
+    _adapterStateLabel = adapterState.name.toUpperCase();
     if (adapterState != BluetoothAdapterState.on) {
       _setStatus(
         BleConnectionStatus.bluetoothDisabled,
@@ -190,6 +259,9 @@ class BleService extends ChangeNotifier {
     _connectedDeviceId = device.remoteId.str;
     _connectedDeviceName =
         device.platformName.isNotEmpty ? device.platformName : 'NAVICANE-Cane';
+    _gattDiscoveryState = GattDiscoveryState.notStarted;
+    _subscribedCharacteristics.clear();
+    _negotiatedMtu = null;
     _sequenceTracker.reset();
     _sosDeduplicator.reset();
 
@@ -210,11 +282,12 @@ class BleService extends ChangeNotifier {
     try {
       await device.connect(timeout: const Duration(seconds: 15), autoConnect: false);
       try {
-        await device.requestMtu(AppConfig.bleTargetMtu);
+        _negotiatedMtu = await device.requestMtu(AppConfig.bleTargetMtu);
       } catch (_) {
-        // Continue even if peer rejects MTU negotiation.
+        _negotiatedMtu = null;
       }
 
+      _gattDiscoveryState = GattDiscoveryState.discovering;
       _setStatus(
         BleConnectionStatus.discoveringServices,
         'Discovering NAVICANE GATT services (FE60–FE65)...',
@@ -227,6 +300,7 @@ class BleService extends ChangeNotifier {
           );
 
       if (navicaneService == null) {
+        _gattDiscoveryState = GattDiscoveryState.serviceMissing;
         await disconnect();
         _setStatus(
           BleConnectionStatus.failed,
@@ -235,6 +309,7 @@ class BleService extends ChangeNotifier {
         return;
       }
 
+      _gattDiscoveryState = GattDiscoveryState.serviceFound;
       await _clearCharacteristicSubscriptions();
 
       bool subscribedTelemetry = false;
@@ -251,6 +326,7 @@ class BleService extends ChangeNotifier {
             await char.setNotifyValue(true);
             final sub = char.onValueReceived.listen(_handleCharacteristicBytes);
             _charSubs.add(sub);
+            _subscribedCharacteristics.add(_labelForCharUuid(uuid));
             if (uuid == AppConfig.charSensorTelemetryUuid) {
               subscribedTelemetry = true;
             }
@@ -275,11 +351,20 @@ class BleService extends ChangeNotifier {
         'Connected to $_connectedDeviceName (GATT v1 active).',
       );
     } catch (e) {
+      _gattDiscoveryState = GattDiscoveryState.failed;
       _setStatus(
         BleConnectionStatus.failed,
         'BLE connection error: $e',
       );
     }
+  }
+
+  String _labelForCharUuid(String uuid) {
+    if (uuid == AppConfig.charSensorTelemetryUuid) return 'FE61 SENSOR_TELEMETRY';
+    if (uuid == AppConfig.charDeviceStatusUuid) return 'FE63 DEVICE_STATUS';
+    if (uuid == AppConfig.charSosEventUuid) return 'FE64 SOS_EVENT';
+    if (uuid == AppConfig.charButtonEventUuid) return 'FE65 BUTTON_EVENT';
+    return uuid;
   }
 
   void _handleCharacteristicBytes(List<int> bytes) {
@@ -294,6 +379,9 @@ class BleService extends ChangeNotifier {
     if (!_sequenceTracker.accept(seq)) {
       return;
     }
+
+    _lastEventSummary = '${parsed.type} (seq $seq)';
+    _lastTelemetryAtUtc = DateTime.now().toUtc();
 
     switch (parsed.type) {
       case 'SENSOR_TELEMETRY':
@@ -357,6 +445,7 @@ class BleService extends ChangeNotifier {
 
   void _handleUnexpectedDisconnect() {
     _controlCharacteristic = null;
+    _subscribedCharacteristics.clear();
     _setStatus(
       BleConnectionStatus.reconnecting,
       'ESP32 disconnected. Attempting foreground reconnect...',
@@ -377,6 +466,7 @@ class BleService extends ChangeNotifier {
     _userRequestedDisconnect = true;
     _reconnectTimer?.cancel();
     await _clearCharacteristicSubscriptions();
+    _subscribedCharacteristics.clear();
     await _connSub?.cancel();
     _connSub = null;
     try {

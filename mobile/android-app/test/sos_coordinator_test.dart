@@ -4,6 +4,7 @@ import 'package:navicane_android/models/api_models.dart';
 import 'package:navicane_android/services/api_client.dart';
 import 'package:navicane_android/services/location_service.dart';
 import 'package:navicane_android/services/sos_coordinator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeLocProvider implements LocationPlatformProvider {
   bool gpsOn = true;
@@ -37,6 +38,7 @@ class _FakeGateway implements SosBackendGateway {
   int locationCalls = 0;
   String? lastIdempotencyKey;
   SosCreateIn? lastCreateRequest;
+  List<SosSessionOut> activeSessions = [];
 
   SosSessionOut _session() => SosSessionOut(
         id: 'sos-123',
@@ -61,6 +63,9 @@ class _FakeGateway implements SosBackendGateway {
 
   @override
   Future<SosSessionOut> getSosSession(String sessionId) async => _session();
+
+  @override
+  Future<List<SosSessionOut>> listActiveSos() async => activeSessions;
 
   @override
   Future<LocationOut> submitLocation(String sessionId, LocationIn location) async {
@@ -92,6 +97,10 @@ class _FakeGateway implements SosBackendGateway {
 }
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   group('SosCoordinator', () {
     test('submits SOS even when GPS is unavailable', () async {
       final loc = LocationService(provider: _FakeLocProvider()..gpsOn = false);
@@ -105,7 +114,7 @@ void main() {
       coordinator.dispose();
     });
 
-    test('queues offline SOS with same idempotency key and never claims confirmed', () async {
+    test('persists offline SOS with same idempotency key across restart', () async {
       final loc = LocationService(provider: _FakeLocProvider());
       final gw = _FakeGateway()..networkDown = true;
       final coordinator = SosCoordinator(gateway: gw, locationService: loc);
@@ -117,13 +126,19 @@ void main() {
       expect(coordinator.phase, SosDeliveryPhase.unconfirmedOfflineRetrying);
       expect(coordinator.activeSession, isNull);
       expect(coordinator.pendingOfflineSos?.idempotencyKey, 'ble-ev-1');
-
-      gw.networkDown = false;
-      await coordinator.retryPendingSos();
-      expect(coordinator.phase, SosDeliveryPhase.confirmed);
-      expect(gw.lastIdempotencyKey, 'ble-ev-1');
-      expect(coordinator.pendingOfflineSos, isNull);
       coordinator.dispose();
+
+      // Simulate app restart with a fresh SosCoordinator instance
+      final gwRestored = _FakeGateway()..networkDown = false;
+      final restored = SosCoordinator(gateway: gwRestored, locationService: loc);
+      await restored.initialize(isAuthenticated: true);
+      expect(restored.pendingOfflineSos?.idempotencyKey, 'ble-ev-1');
+
+      await restored.retryPendingSos();
+      expect(restored.phase, SosDeliveryPhase.confirmed);
+      expect(gwRestored.lastIdempotencyKey, 'ble-ev-1');
+      expect(restored.pendingOfflineSos, isNull);
+      restored.dispose();
     });
 
     test('respects caregiver stop-sharing from backend', () async {
@@ -135,7 +150,6 @@ void main() {
       expect(await coordinator.sendForegroundLocationUpdate(), isTrue);
       expect(gw.locationCalls, 1);
 
-      // Simulate caregiver stopping sharing on backend
       gw.sharingStatus = 'STOPPED';
       expect(await coordinator.sendForegroundLocationUpdate(), isFalse);
       expect(gw.locationCalls, 1);

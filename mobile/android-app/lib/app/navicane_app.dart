@@ -66,6 +66,7 @@ class _AppBootstrapShellState extends State<_AppBootstrapShell>
   bool _onboardingDone = false;
   bool _permissionsStepDone = false;
   int _tabIndex = 0;
+  DateTime _lastTelemetryForwardUtc = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void initState() {
@@ -89,9 +90,13 @@ class _AppBootstrapShellState extends State<_AppBootstrapShell>
       api.initialize(),
       ble.initializeAdapterListener(),
     ]);
+    await sos.initialize(isAuthenticated: api.isAuthenticated);
 
     ble.onValidatedSosEvent = (event) {
-      sos.triggerSosFromBle(event);
+      sos.triggerSosFromBle(
+        event,
+        pairedBackendDeviceId: api.pairedDeviceId,
+      );
       if (mounted) {
         setState(() => _tabIndex = 2);
       }
@@ -101,6 +106,24 @@ class _AppBootstrapShellState extends State<_AppBootstrapShell>
       if (mounted) {
         setState(() => _tabIndex = 2);
       }
+    };
+
+    ble.onTelemetryForBackend = (result) {
+      final devId = api.pairedDeviceId;
+      if (!api.isAuthenticated || devId == null || result.rawPayload == null) {
+        return;
+      }
+      if (result.type == 'SOS_EVENT') return;
+      final now = DateTime.now().toUtc();
+      if (result.type == 'SENSOR_TELEMETRY' &&
+          now.difference(_lastTelemetryForwardUtc) < const Duration(seconds: 5)) {
+        return;
+      }
+      _lastTelemetryForwardUtc = now;
+      api.ingestDeviceEvent(devId, result.rawPayload!).then(
+        (_) {},
+        onError: (_) {},
+      );
     };
 
     if (mounted) {

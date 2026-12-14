@@ -28,6 +28,8 @@ class NavicaneApiClient extends ChangeNotifier {
 
   static const _keyBaseUrl = 'navicane_backend_base_url';
   static const _keyAllowHttp = 'navicane_allow_http_dev';
+  static const _keyPairedDeviceId = 'navicane_paired_device_id';
+  static const _keyPairedDeviceIdent = 'navicane_paired_device_identifier';
   static const _keyToken = 'navicane_jwt_token';
   static const _keyRefreshToken = 'navicane_refresh_token';
 
@@ -39,6 +41,8 @@ class NavicaneApiClient extends ChangeNotifier {
   String? _accessToken;
   String? _refreshToken;
   UserOut? _currentUser;
+  String? _pairedDeviceId;
+  String? _pairedDeviceIdentifier;
   bool _backendReachable = false;
   DateTime? _lastSyncUtc;
   String? _lastError;
@@ -48,6 +52,8 @@ class NavicaneApiClient extends ChangeNotifier {
   bool get isConfigured => _baseUrl.isNotEmpty;
   bool get isAuthenticated => _accessToken != null && _currentUser != null;
   UserOut? get currentUser => _currentUser;
+  String? get pairedDeviceId => _pairedDeviceId;
+  String? get pairedDeviceIdentifier => _pairedDeviceIdentifier;
   bool get backendReachable => _backendReachable;
   DateTime? get lastSyncUtc => _lastSyncUtc;
   String? get lastError => _lastError;
@@ -56,6 +62,8 @@ class NavicaneApiClient extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     _baseUrl = prefs.getString(_keyBaseUrl) ?? '';
     _allowHttpForLocalDev = prefs.getBool(_keyAllowHttp) ?? false;
+    _pairedDeviceId = prefs.getString(_keyPairedDeviceId);
+    _pairedDeviceIdentifier = prefs.getString(_keyPairedDeviceIdent);
     _accessToken = await _secureStorage.read(key: _keyToken);
     _refreshToken = await _secureStorage.read(key: _keyRefreshToken);
 
@@ -164,6 +172,11 @@ class NavicaneApiClient extends ChangeNotifier {
     _accessToken = null;
     _refreshToken = null;
     _currentUser = null;
+    _pairedDeviceId = null;
+    _pairedDeviceIdentifier = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_keyPairedDeviceId);
+    await prefs.remove(_keyPairedDeviceIdent);
     await _secureStorage.delete(key: _keyToken);
     await _secureStorage.delete(key: _keyRefreshToken);
     notifyListeners();
@@ -193,7 +206,14 @@ class NavicaneApiClient extends ChangeNotifier {
       '/api/v1/devices/pair',
       body: {'device_identifier': deviceIdentifier, 'label': label},
     );
-    return DeviceOut.fromJson(json as Map<String, dynamic>);
+    final device = DeviceOut.fromJson(json as Map<String, dynamic>);
+    _pairedDeviceId = device.id;
+    _pairedDeviceIdentifier = device.deviceIdentifier;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyPairedDeviceId, device.id);
+    await prefs.setString(_keyPairedDeviceIdent, device.deviceIdentifier);
+    notifyListeners();
+    return device;
   }
 
   Future<DeviceEventOut> ingestDeviceEvent(
@@ -214,6 +234,15 @@ class NavicaneApiClient extends ChangeNotifier {
     return list
         .map((e) => CaregiverSummary.fromJson(e as Map<String, dynamic>))
         .toList();
+  }
+
+  Future<Map<String, dynamic>> inviteCaregiver(String email) async {
+    final json = await _requestJson(
+      'POST',
+      '/api/v1/caregivers/invitations',
+      body: {'caregiver_email': email.trim()},
+    );
+    return json as Map<String, dynamic>;
   }
 
   Future<TelegramLinkOut> createTelegramLink(String relationshipId) async {

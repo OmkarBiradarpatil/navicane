@@ -27,92 +27,103 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
     final permService = context.watch<PermissionService>();
     final snap = permService.snapshot;
 
+    final btGrant = snap.isBluetoothReady
+        ? AppPermissionGrant.granted
+        : ((snap.isAndroid12OrHigher &&
+                    (snap.bluetoothScan ==
+                            AppPermissionGrant.permanentlyDenied ||
+                        snap.bluetoothConnect ==
+                            AppPermissionGrant.permanentlyDenied)) ||
+                (!snap.isAndroid12OrHigher &&
+                    snap.legacyBluetooth ==
+                        AppPermissionGrant.permanentlyDenied)
+            ? AppPermissionGrant.permanentlyDenied
+            : AppPermissionGrant.denied);
+
     return Scaffold(
       appBar: AppBar(title: const Text('Permissions')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Text(
-            'NAVICANE only requests foreground permissions required for active Bluetooth cane communication and emergency GPS.',
-            style: TextStyle(fontSize: 14, color: NavicaneColors.inkSecondary),
-          ),
-          const SizedBox(height: 16),
-          _PermissionCard(
-            title: 'Bluetooth Scan & Connect',
-            explanation:
-                'Required on Android 12+ to discover your ESP32 NAVICANE cane and subscribe to SOS and sensor notifications while the app is open.',
-            grant: snap.bluetoothScan == AppPermissionGrant.granted &&
-                    snap.bluetoothConnect == AppPermissionGrant.granted
-                ? AppPermissionGrant.granted
-                : (snap.bluetoothScan == AppPermissionGrant.permanentlyDenied ||
-                        snap.bluetoothConnect ==
-                            AppPermissionGrant.permanentlyDenied
-                    ? AppPermissionGrant.permanentlyDenied
-                    : AppPermissionGrant.denied),
-            onRequest: permService.requestBluetoothPermissions,
-            onOpenSettings: permService.openAndroidSettings,
-          ),
-          const SizedBox(height: 12),
-          _PermissionCard(
-            title: 'Foreground Location (Coarse & Precise GPS)',
-            explanation:
-                'Used only while NAVICANE is open to attach fresh coordinates to SOS alerts and 10-minute sharing updates. Background location is never requested.',
-            grant: snap.locationForeground,
-            onRequest: permService.requestLocationPermission,
-            onOpenSettings: permService.openAndroidSettings,
-          ),
-          const SizedBox(height: 20),
-          if (snap.hasAnyPermanentDenial)
-            Card(
-              color: NavicaneColors.warningSoft,
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Permission Permanently Denied',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: NavicaneColors.inkPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Android requires enabling denied permissions manually from App Settings.',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                    const SizedBox(height: 10),
-                    OutlinedButton.icon(
-                      onPressed: permService.openAndroidSettings,
-                      icon: const Icon(Icons.settings_outlined),
-                      label: const Text('Open Android Settings'),
-                    ),
-                  ],
-                ),
-              ),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const Text(
+              'NAVICANE only requests foreground permissions required for active Bluetooth cane communication and emergency GPS.',
+              style: TextStyle(fontSize: 14, color: NavicaneColors.inkSecondary),
             ),
-          if (widget.onCompleted != null) ...[
             const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: widget.onCompleted,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: snap.isAllReady
-                      ? NavicaneColors.primary
-                      : NavicaneColors.inkPrimary,
-                  foregroundColor: Colors.white,
-                ),
-                child: Text(
-                  snap.isAllReady
-                      ? 'Continue to Dashboard'
-                      : 'Continue (Configure Later)',
+            _PermissionCard(
+              title: snap.isAndroid12OrHigher
+                  ? 'Bluetooth Scan & Connect'
+                  : 'Bluetooth (Android 11 & Earlier)',
+              explanation: snap.isAndroid12OrHigher
+                  ? 'Required on Android 12+ to discover your ESP32 NAVICANE cane and subscribe to SOS and sensor notifications while the app is open.'
+                  : 'Required on Android 11 and earlier (along with Location) to discover your ESP32 NAVICANE cane while the app is open.',
+              grant: btGrant,
+              onRequest: permService.requestBluetoothPermissions,
+              onOpenSettings: permService.openAndroidSettings,
+            ),
+            const SizedBox(height: 12),
+            _PermissionCard(
+              title: 'Foreground Location (Coarse & Precise GPS)',
+              explanation:
+                  'Used only while NAVICANE is open to attach fresh coordinates to SOS alerts and 10-minute sharing updates. Background location is never requested.',
+              grant: snap.locationForeground,
+              onRequest: permService.requestLocationPermission,
+              onOpenSettings: permService.openAndroidSettings,
+            ),
+            const SizedBox(height: 20),
+            if (snap.hasAnyPermanentDenial)
+              Card(
+                color: NavicaneColors.warningSoft,
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Permission Permanently Denied',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: NavicaneColors.inkPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Android requires enabling denied permissions manually from App Settings.',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: permService.openAndroidSettings,
+                        icon: const Icon(Icons.settings_outlined),
+                        label: const Text('Open Android Settings'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
+            if (widget.onCompleted != null) ...[
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: widget.onCompleted,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: snap.isAllReady
+                        ? NavicaneColors.primary
+                        : NavicaneColors.inkPrimary,
+                    foregroundColor: Colors.white,
+                  ),
+                  child: Text(
+                    snap.isAllReady
+                        ? 'Continue to Dashboard'
+                        : 'Continue (Configure Later)',
+                  ),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -162,6 +173,7 @@ class _PermissionCard extends StatelessWidget {
                     ),
                   ),
                 ),
+                const SizedBox(width: 8),
                 StatusBadge(label: label, tone: tone),
               ],
             ),
