@@ -75,6 +75,33 @@ class DeviceOut {
   final DateTime createdAt;
 }
 
+class DeviceEventOut {
+  const DeviceEventOut({
+    required this.ok,
+    required this.deviceId,
+    required this.eventType,
+    required this.seq,
+    required this.duplicate,
+    required this.message,
+  });
+
+  factory DeviceEventOut.fromJson(Map<String, dynamic> json) => DeviceEventOut(
+        ok: json['ok'] as bool,
+        deviceId: json['device_id'] as String,
+        eventType: json['event_type'] as String,
+        seq: (json['seq'] as num).toInt(),
+        duplicate: (json['duplicate'] as bool?) ?? false,
+        message: json['message'] as String,
+      );
+
+  final bool ok;
+  final String deviceId;
+  final String eventType;
+  final int seq;
+  final bool duplicate;
+  final String message;
+}
+
 class LocationIn {
   const LocationIn({
     required this.latitude,
