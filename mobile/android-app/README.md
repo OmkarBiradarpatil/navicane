@@ -2,7 +2,7 @@
 
 **Package ID:** `com.navicane.app`  
 **Operating Mode:** Foreground-Only (BLE + GPS active while app is open)  
-**Supported Android:** Android 8.0+ (API 26–34)
+**Supported Android:** Android 8.0+ (minimum API 26; target API 34)
 
 ---
 
@@ -12,7 +12,7 @@ NAVICANE Android (`mobile/android-app/`) is the isolated Flutter/Dart companion 
 
 ## Architecture & Stack
 
-- **Framework:** Flutter 3.24.5 / Dart (`>=3.4.0 <4.0.0`)
+- **Framework:** Flutter 3.27.4 / Dart (`>=3.4.0 <4.0.0`)
 - **State Management:** `provider`
 - **BLE Central:** `flutter_blue_plus` (`0000FE60` service, `FE61`–`FE65` characteristics, MTU 247)
 - **Location:** `geolocator` (`LocationAccuracy.high`, foreground-only)
@@ -21,9 +21,9 @@ NAVICANE Android (`mobile/android-app/`) is the isolated Flutter/Dart companion 
 
 ## Requirements & Setup
 
-1. Flutter SDK `3.24.5` (stable)
+1. Flutter SDK `3.27.4` (stable)
 2. Java 17 (`JAVA_HOME`)
-3. Android SDK Platform 34 & Build-Tools 34.0.0
+3. Android SDK Platform 35 (the app compiles against API 35 and targets API 34)
 4. Configured HTTPS NAVICANE backend URL (entered in **Settings**)
 
 ```bash
@@ -37,7 +37,7 @@ flutter build apk --release
 
 ## APK Installation
 
-1. Download the APK from GitHub Releases (`android-v*`) or `mobile/android-app/build/app/outputs/flutter-apk/app-release.apk`.
+1. Download the `navicane-android-apk` artifact from a successful [Android CI run](https://github.com/OmkarBiradarpatil/navicane/actions/workflows/android-release.yml) on `feature/navicane-android-app`, or download `app-release.apk` from a GitHub Release created by pushing an `android-v*` tag. The local build path is `mobile/android-app/build/app/outputs/flutter-apk/app-release.apk`.
 2. On your Android device, enable **Install unknown apps** for your file manager/browser.
 3. Tap the APK to install.
 
@@ -56,4 +56,4 @@ flutter build apk --release
 1. **Foreground-Only Mode:** BLE monitoring and 10-minute GPS sharing pause if the app is closed or terminated.
 2. **Physical Hardware Sign-Off:** ESP32 firmware `hardwareVerified` is currently `false` pending hardware GPIO & electrical safety sign-off (`HARDWARE_HANDOVER.md`).
 3. **Production Backend Deployment:** End-to-end online SOS & Telegram delivery requires a reachable deployed NAVICANE FastAPI server.
-4. **Release Signing Secrets:** Production release APKs require `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` configured in GitHub Actions Secrets.
+4. **Release Signing Secrets:** Production signed release APKs require `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` configured in GitHub Actions Secrets. Without these secrets, CI still creates an unsigned APK that can be sideloaded for testing.
