@@ -1,5 +1,11 @@
 # NAVICANE — Assistive Smart Cane & Emergency Mobility Platform
 
+> [!IMPORTANT]
+> **Download the NAVICANE Android Companion APK:**
+> - **Public GitHub Release:** [NAVICANE Android `android-v1.0.0`](https://github.com/OmkarBiradarpatil/navicane/releases/tag/android-v1.0.0)
+> - **Direct APK Download:** [`app-release.apk`](https://github.com/OmkarBiradarpatil/navicane/releases/download/android-v1.0.0/app-release.apk) (Android 8.0+, Foreground-Only BLE + GPS)
+> - **Android App Docs:** [mobile/android-app/README.md](mobile/android-app/README.md)
+
 **Authoritative Specification:** `NAVICANE_Unified_Implementation_Plan_v1.1`  
 **Budget Policy:** ₹0.00 (100% Free & Open-Source Stack)  
 **Hardware Status:** **CONDITIONAL GO — Hardware preparation can start; physical power-up and flashing remain BLOCKED pending GPIO & electrical safety sign-off.**
