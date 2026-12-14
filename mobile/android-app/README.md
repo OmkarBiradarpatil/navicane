@@ -35,11 +35,14 @@ flutter build apk --debug
 flutter build apk --release
 ```
 
+> A local release build is installable only after configuring a release keystore in `android/key.properties`. The CI pipeline verifies the APK signatures before publishing any downloadable package.
+
 ## APK Installation
 
-1. Download the `navicane-android-apk` artifact from a successful [Android CI run](https://github.com/OmkarBiradarpatil/navicane/actions/workflows/android-release.yml) on `feature/navicane-android-app`, or download `app-release.apk` from a GitHub Release created by pushing an `android-v*` tag. The local build path is `mobile/android-app/build/app/outputs/flutter-apk/app-release.apk`.
+1. For an installable test build, download `app-debug.apk` from the `navicane-android-apk` artifact on a successful [Android CI run](https://github.com/OmkarBiradarpatil/navicane/actions/workflows/android-release.yml). For a production-style build, download `app-release.apk` from a GitHub Release created by pushing an `android-v*` tag after configuring the four signing secrets.
 2. On your Android device, enable **Install unknown apps** for your file manager/browser.
 3. Tap the APK to install.
+4. CI debug APKs use the runner's debug signing key. Uninstall an older CI debug build before installing a build from a different run if Android rejects it as an update. Stable in-place updates require a persistent release keystore.
 
 ## Bluetooth Pairing & GPS Permissions
 
@@ -56,4 +59,4 @@ flutter build apk --release
 1. **Foreground-Only Mode:** BLE monitoring and 10-minute GPS sharing pause if the app is closed or terminated.
 2. **Physical Hardware Sign-Off:** ESP32 firmware `hardwareVerified` is currently `false` pending hardware GPIO & electrical safety sign-off (`HARDWARE_HANDOVER.md`).
 3. **Production Backend Deployment:** End-to-end online SOS & Telegram delivery requires a reachable deployed NAVICANE FastAPI server.
-4. **Release Signing Secrets:** Production signed release APKs require `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` configured in GitHub Actions Secrets. Without these secrets, CI still creates an unsigned APK that can be sideloaded for testing.
+4. **Release Signing Secrets:** Signed release APKs require `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` configured in GitHub Actions Secrets. Without these secrets, CI publishes only the signature-verified debug APK and will not upload an unsigned release APK.

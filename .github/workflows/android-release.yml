@@ -45,6 +45,18 @@ jobs:
       - name: Verify Flutter environment
         run: flutter doctor -v
 
+      - name: Locate Android APK signer
+        id: apk-signer
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SIGNER="$(find "$SDK_ROOT/build-tools" -mindepth 2 -maxdepth 2 -type f -name apksigner -perm -u+x 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$SIGNER" ]; then
+            echo "::error::apksigner was not found under $SDK_ROOT/build-tools"
+            exit 1
+          fi
+          echo "path=$SIGNER" >> "$GITHUB_OUTPUT"
+
       - name: Install dependencies
         run: flutter pub get
 
@@ -71,6 +83,7 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
             echo "$KEYSTORE_B64" | base64 --decode > android/app/release-keystore.jks
+            test -s android/app/release-keystore.jks
             cat <<EOF > android/key.properties
           storePassword=$KEYSTORE_PASS
           keyPassword=$KEY_PASS
@@ -79,12 +92,26 @@ jobs:
           EOF
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Signing secrets not configured; release APK will be unsigned."
+            echo "::warning::Android signing secrets are not configured; only the signed debug APK will be published."
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Require signing secrets for versioned releases
+        if: startsWith(github.ref, 'refs/tags/android-v') && steps.signing.outputs.signed != 'true'
+        run: |
+          echo "::error::A versioned Android release requires all four Android signing secrets."
+          exit 1
+
       - name: Build debug APK
         run: set -o pipefail; flutter build apk --debug 2>&1 | tee build-debug.txt
+
+      - name: Verify installable debug APK signature
+        env:
+          APK_SIGNER: ${{ steps.apk-signer.outputs.path }}
+        run: |
+          APK_PATH="build/app/outputs/flutter-apk/app-debug.apk"
+          test -s "$APK_PATH"
+          "$APK_SIGNER" verify --verbose "$APK_PATH"
 
       - name: Upload debug build log on failure
         if: failure()
@@ -93,40 +120,70 @@ jobs:
           name: flutter-build-debug-log
           path: mobile/android-app/build-debug.txt
 
-      - name: Build release APK
+      - name: Build signed release APK
+        if: steps.signing.outputs.signed == 'true'
         run: set -o pipefail; flutter build apk --release 2>&1 | tee build-release.txt
 
+      - name: Verify signed release APK
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          APK_SIGNER: ${{ steps.apk-signer.outputs.path }}
+        run: |
+          APK_PATH="build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$APK_PATH"
+          "$APK_SIGNER" verify --verbose "$APK_PATH"
+
       - name: Upload release build log on failure
-        if: failure()
+        if: failure() && steps.signing.outputs.signed == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: flutter-build-release-log
           path: mobile/android-app/build-release.txt
 
       - name: Validate APK & compute SHA-256
+        env:
+          APK_SIGNER: ${{ steps.apk-signer.outputs.path }}
+          RELEASE_SIGNED: ${{ steps.signing.outputs.signed }}
         run: |
-          APK_PATH="build/app/outputs/flutter-apk/app-release.apk"
-          test -s "$APK_PATH"
-          ls -lh "$APK_PATH"
-          sha256sum "$APK_PATH" > SHA256SUMS.txt
+          set -euo pipefail
+          DEBUG_APK="build/app/outputs/flutter-apk/app-debug.apk"
+          test -s "$DEBUG_APK"
+          "$APK_SIGNER" verify "$DEBUG_APK"
+          sha256sum "$DEBUG_APK" > SHA256SUMS.txt
+
+          if [ "$RELEASE_SIGNED" = "true" ]; then
+            RELEASE_APK="build/app/outputs/flutter-apk/app-release.apk"
+            test -s "$RELEASE_APK"
+            "$APK_SIGNER" verify "$RELEASE_APK"
+            sha256sum "$RELEASE_APK" >> SHA256SUMS.txt
+          fi
+
           cat SHA256SUMS.txt
 
-      - name: Upload APK build artifacts
+      - name: Upload installable Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: navicane-android-apk
           path: |
-            mobile/android-app/build/app/outputs/flutter-apk/app-release.apk
             mobile/android-app/build/app/outputs/flutter-apk/app-debug.apk
             mobile/android-app/SHA256SUMS.txt
 
+      - name: Upload signed release APK artifact
+        if: steps.signing.outputs.signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: navicane-android-release-apk
+          path: |
+            mobile/android-app/build/app/outputs/flutter-apk/app-release.apk
+            mobile/android-app/SHA256SUMS.txt
+
       - name: Publish GitHub Release on android-v* tag
-        if: startsWith(github.ref, 'refs/tags/android-v')
+        if: startsWith(github.ref, 'refs/tags/android-v') && steps.signing.outputs.signed == 'true'
         uses: softprops/action-gh-release@v2
         with:
           name: "NAVICANE Android ${{ github.ref_name }}"
           draft: false
-          prerelease: ${{ steps.signing.outputs.signed != 'true' }}
+          prerelease: false
           files: |
             mobile/android-app/build/app/outputs/flutter-apk/app-release.apk
             mobile/android-app/SHA256SUMS.txt
@@ -138,7 +195,7 @@ jobs:
             - **Target Android API:** 34
             - **Compile SDK:** 35
             - **Operating Mode:** Foreground-Only (BLE + GPS active while app is open)
-            - **Signed Release:** `${{ steps.signing.outputs.signed }}`
+            - **Signed Release:** `true`
 
             ### Installation
             1. Download `app-release.apk` and verify against `SHA256SUMS.txt`.
