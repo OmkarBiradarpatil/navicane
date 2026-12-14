@@ -84,7 +84,14 @@ jobs:
           fi
 
       - name: Build debug APK
-        run: flutter build apk --debug
+        run: set -o pipefail; flutter build apk --debug 2>&1 | tee build-debug.txt
+
+      - name: Upload debug build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-build-debug-log
+          path: mobile/android-app/build-debug.txt
 
       - name: Build release APK
         run: flutter build apk --release
