@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/navicane_theme.dart';
-import '../../models/ble_models.dart';
 import '../../models/location_models.dart';
 import '../../services/api_client.dart';
 import '../../services/ble_service.dart';
@@ -39,8 +38,8 @@ class HomeDashboardScreen extends StatelessWidget {
           style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.8),
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
+          const Padding(
+            padding: EdgeInsets.only(right: 12),
             child: StatusBadge(
               label: 'FOREGROUND',
               tone: BadgeTone.info,

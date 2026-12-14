@@ -43,7 +43,7 @@ class NavicaneTheme {
         scrolledUnderElevation: 1,
         centerTitle: false,
       ),
-      cardTheme: CardThemeData(
+      cardTheme: CardTheme(
         color: NavicaneColors.surface,
         elevation: 0,
         margin: EdgeInsets.zero,
