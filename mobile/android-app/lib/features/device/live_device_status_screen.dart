@@ -93,7 +93,7 @@ class LiveDeviceStatusScreen extends StatelessWidget {
               const SizedBox(height: 12),
               Card(
                 color: alert.severity == 'CRITICAL'
-                    ? NavicaneColors.dangerSoft
+                    ? NavicaneColors.emergencySoft
                     : NavicaneColors.warningSoft,
                 child: ListTile(
                   leading: const Icon(Icons.sensors),

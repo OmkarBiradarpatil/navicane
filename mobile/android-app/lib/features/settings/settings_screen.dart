@@ -65,7 +65,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: NavicaneColors.danger,
+              backgroundColor: NavicaneColors.emergency,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
@@ -105,7 +105,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Card(
-                  color: NavicaneColors.infoSoft,
+                  color: NavicaneColors.primarySoft,
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Text(
@@ -145,7 +145,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       'Controls spoken voice announcements only. App text stays in English.',
                       style: TextStyle(
                         fontSize: 13,
-                        color: NavicaneColors.textSecondary,
+                        color: NavicaneColors.inkSecondary,
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -362,11 +362,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onPressed: _busy ? null : _revokeDevice,
                       icon: const Icon(
                         Icons.phonelink_erase,
-                        color: NavicaneColors.danger,
+                        color: NavicaneColors.emergency,
                       ),
                       label: const Text(
                         'Revoke & Reset Device',
-                        style: TextStyle(color: NavicaneColors.danger),
+                        style: TextStyle(color: NavicaneColors.emergency),
                       ),
                     ),
                   ],

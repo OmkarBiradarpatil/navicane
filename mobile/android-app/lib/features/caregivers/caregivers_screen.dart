@@ -143,7 +143,7 @@ class _CaregiversScreenState extends State<CaregiversScreen> {
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: _isError
-                          ? NavicaneColors.dangerSoft
+                          ? NavicaneColors.emergencySoft
                           : NavicaneColors.successSoft,
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -151,7 +151,7 @@ class _CaregiversScreenState extends State<CaregiversScreen> {
                       _message!,
                       style: TextStyle(
                         color: _isError
-                            ? NavicaneColors.danger
+                            ? NavicaneColors.emergency
                             : NavicaneColors.success,
                         fontWeight: FontWeight.w600,
                       ),
@@ -270,12 +270,12 @@ class _CaregiversScreenState extends State<CaregiversScreen> {
                                       },
                                 icon: const Icon(
                                   Icons.remove_circle_outline,
-                                  color: NavicaneColors.danger,
+                                  color: NavicaneColors.emergency,
                                 ),
                                 label: const Text(
                                   'Revoke',
                                   style:
-                                      TextStyle(color: NavicaneColors.danger),
+                                      TextStyle(color: NavicaneColors.emergency),
                                 ),
                               ),
                             ],

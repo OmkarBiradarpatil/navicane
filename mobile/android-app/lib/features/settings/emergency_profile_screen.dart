@@ -259,7 +259,7 @@ class _EmergencyProfileScreenState extends State<EmergencyProfileScreen> {
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
                           color: _statusIsError
-                              ? NavicaneColors.dangerSoft
+                              ? NavicaneColors.emergencySoft
                               : NavicaneColors.successSoft,
                           borderRadius: BorderRadius.circular(12),
                         ),
@@ -267,7 +267,7 @@ class _EmergencyProfileScreenState extends State<EmergencyProfileScreen> {
                           _statusMessage!,
                           style: TextStyle(
                             color: _statusIsError
-                                ? NavicaneColors.danger
+                                ? NavicaneColors.emergency
                                 : NavicaneColors.success,
                             fontWeight: FontWeight.w600,
                           ),

@@ -239,7 +239,7 @@ class _DeviceSetupScreenState extends State<DeviceSetupScreen> {
                     decoration: BoxDecoration(
                       color: _connectionOk
                           ? NavicaneColors.successSoft
-                          : NavicaneColors.dangerSoft,
+                          : NavicaneColors.emergencySoft,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
@@ -247,7 +247,7 @@ class _DeviceSetupScreenState extends State<DeviceSetupScreen> {
                       style: TextStyle(
                         color: _connectionOk
                             ? NavicaneColors.success
-                            : NavicaneColors.danger,
+                            : NavicaneColors.emergency,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
