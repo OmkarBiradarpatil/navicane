@@ -387,7 +387,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => const PermissionsScreen(isModal: true),
+                      builder: (_) => const PermissionsScreen(),
                     ),
                   );
                 },
