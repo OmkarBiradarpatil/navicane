@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 class AppConfig {
   AppConfig._();
@@ -47,9 +48,38 @@ class AppConfig {
       return null;
     }
     if (uri.scheme == 'http' && allowHttpForLocalDev) {
-      return null;
+      if (_isLocalDevelopmentHost(uri.host)) {
+        return null;
+      }
+      return 'HTTP is allowed only for localhost or a private-network IP address. Use HTTPS for remote servers.';
     }
     return 'HTTPS is required for NAVICANE backend communication.';
+  }
+
+  static bool _isLocalDevelopmentHost(String host) {
+    final normalizedHost = host.toLowerCase();
+    if (normalizedHost == 'localhost' ||
+        normalizedHost.endsWith('.localhost')) {
+      return true;
+    }
+
+    final address = InternetAddress.tryParse(normalizedHost);
+    if (address == null) return false;
+
+    final bytes = address.rawAddress;
+    if (address.type == InternetAddressType.IPv4) {
+      return bytes[0] == 10 ||
+          (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) ||
+          (bytes[0] == 192 && bytes[1] == 168) ||
+          bytes[0] == 127 ||
+          (bytes[0] == 169 && bytes[1] == 254);
+    }
+
+    final isLoopback = bytes.take(bytes.length - 1).every((b) => b == 0) &&
+        bytes.last == 1;
+    final isUniqueLocal = (bytes[0] & 0xFE) == 0xFC;
+    final isLinkLocal = bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80;
+    return isLoopback || isUniqueLocal || isLinkLocal;
   }
 
   static String normalizeBaseUrl(String rawUrl) {

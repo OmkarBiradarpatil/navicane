@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Debug builds may connect to a developer's private Wi-Fi backend.
+         AppConfig still requires the explicit local-development HTTP toggle
+         and validates that the host is loopback/private-network. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

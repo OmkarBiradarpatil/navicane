@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/config/app_config.dart';
 import '../models/api_models.dart';
+import 'api_http_transport.dart';
 
 class ApiException implements Exception {
   ApiException(this.message, {this.statusCode, this.isNetworkError = false});
@@ -537,18 +538,16 @@ class NavicaneApiClient extends ChangeNotifier {
 
     http.Response response;
     try {
-      switch (method) {
-        case 'GET':
-          response = await _http.get(uri, headers: headers).timeout(AppConfig.apiTimeout);
-          break;
-        case 'POST':
-          response = await _http
-              .post(uri, headers: headers, body: jsonEncode(body ?? {}))
-              .timeout(AppConfig.apiTimeout);
-          break;
-        default:
-          throw ApiException('Unsupported HTTP method: $method');
-      }
+      response = await ApiHttpTransport.send(
+        client: _http,
+        method: method,
+        uri: uri,
+        headers: headers,
+        body: body,
+        timeout: AppConfig.apiTimeout,
+      );
+    } on ArgumentError {
+      rethrow;
     } on TimeoutException {
       _backendReachable = false;
       _lastError = 'Request timed out.';
