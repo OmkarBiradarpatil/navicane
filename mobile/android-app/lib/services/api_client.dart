@@ -167,9 +167,19 @@ class NavicaneApiClient extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    // The API requires the refresh token in order to revoke its server-side
+    // session. Keep local logout best-effort so it still succeeds offline.
+    final refreshToken = _refreshToken;
     try {
-      if (_accessToken != null && isConfigured) {
-        await _requestJson('POST', '/api/v1/auth/logout', body: {});
+      if (_accessToken != null &&
+          refreshToken != null &&
+          refreshToken.isNotEmpty &&
+          isConfigured) {
+        await _requestJson(
+          'POST',
+          '/api/v1/auth/logout',
+          body: {'refresh_token': refreshToken},
+        );
       }
     } catch (_) {
       // Clear local credentials even if server is offline.
