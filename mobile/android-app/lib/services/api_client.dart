@@ -702,10 +702,19 @@ class NavicaneApiClient extends ChangeNotifier {
     if (response.statusCode == 401 && requiresAuth && allowRetryAfterRefresh) {
       final refreshed = await _tryRefreshToken();
       if (refreshed) {
+        // Refresh-token rotation changes the token that logout must revoke.
+        // Rebuild that endpoint's body after refresh instead of replaying the
+        // now-consumed refresh token from the original request.
+        final rotatedRefreshToken = _refreshToken;
+        final retryBody = method.toUpperCase() == 'POST' &&
+                path == '/api/v1/auth/logout' &&
+                rotatedRefreshToken != null
+            ? <String, dynamic>{'refresh_token': rotatedRefreshToken}
+            : body;
         return _requestJson(
           method,
           path,
-          body: body,
+          body: retryBody,
           requiresAuth: requiresAuth,
           allowRetryAfterRefresh: false,
         );
