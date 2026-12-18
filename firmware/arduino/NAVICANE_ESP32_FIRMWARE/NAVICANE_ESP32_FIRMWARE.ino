@@ -1725,8 +1725,8 @@ struct FallConfig {
     uint8_t recoveryConfirmSamples = 6;    // require sustained recovery/movement (300ms) before reset
     uint32_t suddenHoldMs        = 1500UL; // hold CHANGE_DETECTED state for 1.5s so app/user sees it
     uint32_t orientationVerifyMs = 1500UL; // confirm abnormal orientation persists
-    uint32_t inactivityDurationMs = 120000UL; // 120-second inactivity monitoring before voice prompt
-    uint32_t confirmationTimeoutMs = 20000UL; // 20-second app response countdown
+    uint32_t inactivityDurationMs = 10000UL; // 10-second inactivity monitoring before voice prompt
+    uint32_t confirmationTimeoutMs = 15000UL; // 15-second app response countdown
 };
 
 class FallDetector {
