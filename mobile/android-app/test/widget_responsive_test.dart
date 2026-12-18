@@ -2,16 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navicane_android/core/theme/navicane_theme.dart';
 import 'package:navicane_android/features/bluetooth/ble_diagnostics_screen.dart';
+import 'package:navicane_android/features/caregivers/caregivers_screen.dart';
 import 'package:navicane_android/features/dashboard/home_dashboard_screen.dart';
 import 'package:navicane_android/features/emergency/emergency_sos_screen.dart';
 import 'package:navicane_android/features/onboarding/onboarding_screen.dart';
 import 'package:navicane_android/features/permissions/permissions_screen.dart';
+import 'package:navicane_android/features/settings/emergency_profile_screen.dart';
 import 'package:navicane_android/features/settings/settings_screen.dart';
+import 'package:navicane_android/features/setup/device_setup_screen.dart';
 import 'package:navicane_android/services/api_client.dart';
 import 'package:navicane_android/services/ble_service.dart';
 import 'package:navicane_android/services/location_service.dart';
 import 'package:navicane_android/services/permission_service.dart';
 import 'package:navicane_android/services/sos_coordinator.dart';
+import 'package:navicane_android/services/voice_manager.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
@@ -32,6 +36,29 @@ class _TestPermAdapter implements PermissionPlatformAdapter {
   Future<bool> openSettings() async => true;
 }
 
+class _TestTtsEngine implements TtsEngineAdapter {
+  @override
+  Future<bool> isLanguageAvailable(String locale) async => true;
+
+  @override
+  void setCompletionHandler(VoidCallback onComplete) {}
+
+  @override
+  Future<void> setLanguage(String locale) async {}
+
+  @override
+  Future<void> setSpeechRate(double rate) async {}
+
+  @override
+  Future<void> setVolume(double volume) async {}
+
+  @override
+  Future<void> speak(String text) async {}
+
+  @override
+  Future<void> stop() async {}
+}
+
 Widget _wrapWithProviders(
   Widget child, {
   required Size size,
@@ -47,6 +74,9 @@ Widget _wrapWithProviders(
       ChangeNotifierProvider.value(value: loc),
       ChangeNotifierProvider.value(value: api),
       ChangeNotifierProvider(create: (_) => BleService()),
+      ChangeNotifierProvider(
+        create: (_) => VoiceManager(engine: _TestTtsEngine()),
+      ),
       ChangeNotifierProvider(
         create: (_) => SosCoordinator(
           gateway: ApiClientSosGateway(api),
@@ -109,6 +139,9 @@ void main() {
     ('EmergencySosScreen', const EmergencySosScreen()),
     ('BleDiagnosticsScreen', const BleDiagnosticsScreen()),
     ('SettingsScreen', const SettingsScreen()),
+    ('DeviceSetupScreen', DeviceSetupScreen(onSetupComplete: () {})),
+    ('EmergencyProfileScreen', const EmergencyProfileScreen()),
+    ('CaregiversScreen', const CaregiversScreen()),
   ];
 
   for (final entry in screens) {

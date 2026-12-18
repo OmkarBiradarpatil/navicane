@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:navicane_android/models/api_models.dart';
@@ -29,6 +31,23 @@ class _FakeLocProvider implements LocationPlatformProvider {
         speed: 0,
         speedAccuracy: 0,
       );
+}
+
+class _MemoryPendingSosStore implements PendingSosStore {
+  String? _value;
+
+  @override
+  Future<String?> read() async => _value;
+
+  @override
+  Future<void> write(String value) async {
+    _value = value;
+  }
+
+  @override
+  Future<void> clear() async {
+    _value = null;
+  }
 }
 
 class _FakeGateway implements SosBackendGateway {
@@ -102,10 +121,52 @@ void main() {
   });
 
   group('SosCoordinator', () {
+    test('migrates a legacy offline SOS into encrypted storage before deleting plaintext', () async {
+      final prefs = await SharedPreferences.getInstance();
+      final legacy = PendingSosSubmission(
+        idempotencyKey: 'legacy-sos-1',
+        triggerSource: 'android_app',
+        deviceId: 'device-1',
+        location: const LocationIn(
+          latitude: 12.9716,
+          longitude: 77.5946,
+          accuracyMeters: 8,
+          source: 'phone_gps',
+        ),
+        createdAtUtc: DateTime.utc(2026, 12, 18),
+        attemptCount: 1,
+      );
+      await prefs.setString(
+        'navicane_pending_offline_sos',
+        jsonEncode(legacy.toJson()),
+      );
+
+      final loc = LocationService(provider: _FakeLocProvider());
+      final store = _MemoryPendingSosStore();
+      final coordinator = SosCoordinator(
+        gateway: _FakeGateway(),
+        locationService: loc,
+        pendingSosStore: store,
+      );
+
+      await coordinator.initialize(isAuthenticated: false);
+
+      expect(coordinator.pendingOfflineSos?.idempotencyKey, 'legacy-sos-1');
+      expect(await store.read(), isNotNull);
+      expect(prefs.getString('navicane_pending_offline_sos'), isNull);
+      coordinator.dispose();
+    });
+
+
     test('submits SOS even when GPS is unavailable', () async {
       final loc = LocationService(provider: _FakeLocProvider()..gpsOn = false);
       final gw = _FakeGateway();
-      final coordinator = SosCoordinator(gateway: gw, locationService: loc);
+      final store = _MemoryPendingSosStore();
+      final coordinator = SosCoordinator(
+        gateway: gw,
+        locationService: loc,
+        pendingSosStore: store,
+      );
 
       await coordinator.triggerSos(triggerSource: 'android_app');
       expect(gw.createCalls, 1);
@@ -117,7 +178,12 @@ void main() {
     test('persists offline SOS with same idempotency key across restart', () async {
       final loc = LocationService(provider: _FakeLocProvider());
       final gw = _FakeGateway()..networkDown = true;
-      final coordinator = SosCoordinator(gateway: gw, locationService: loc);
+      final store = _MemoryPendingSosStore();
+      final coordinator = SosCoordinator(
+        gateway: gw,
+        locationService: loc,
+        pendingSosStore: store,
+      );
 
       await coordinator.triggerSos(
         triggerSource: 'PHYSICAL_SOS_BUTTON',
@@ -130,7 +196,11 @@ void main() {
 
       // Simulate app restart with a fresh SosCoordinator instance
       final gwRestored = _FakeGateway()..networkDown = false;
-      final restored = SosCoordinator(gateway: gwRestored, locationService: loc);
+      final restored = SosCoordinator(
+        gateway: gwRestored,
+        locationService: loc,
+        pendingSosStore: store,
+      );
       await restored.initialize(isAuthenticated: true);
       expect(restored.pendingOfflineSos?.idempotencyKey, 'ble-ev-1');
 
@@ -144,7 +214,12 @@ void main() {
     test('respects caregiver stop-sharing from backend', () async {
       final loc = LocationService(provider: _FakeLocProvider());
       final gw = _FakeGateway();
-      final coordinator = SosCoordinator(gateway: gw, locationService: loc);
+      final store = _MemoryPendingSosStore();
+      final coordinator = SosCoordinator(
+        gateway: gw,
+        locationService: loc,
+        pendingSosStore: store,
+      );
 
       await coordinator.triggerSos(triggerSource: 'android_app');
       expect(await coordinator.sendForegroundLocationUpdate(), isTrue);

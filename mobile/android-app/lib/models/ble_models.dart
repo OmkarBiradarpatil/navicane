@@ -4,9 +4,12 @@ enum BleConnectionStatus {
   permissionRequired,
   idle,
   scanning,
+  discovered,
   connecting,
   discoveringServices,
+  notificationsSubscribed,
   connected,
+  liveTelemetry,
   reconnecting,
   disconnected,
   failed,
@@ -184,6 +187,46 @@ class FallConfirmationFrame {
   final int timeoutSeconds;
 }
 
+class AlertEventFrame {
+  const AlertEventFrame({
+    required this.version,
+    required this.seq,
+    required this.deviceTimestampMs,
+    required this.eventId,
+    required this.event,
+    required this.direction,
+    required this.severity,
+    required this.valid,
+    this.confidence,
+  });
+
+  final int version;
+  final int seq;
+  final int deviceTimestampMs;
+  final String eventId;
+  final String event;
+  final String direction;
+  final String severity;
+  final bool valid;
+  final int? confidence;
+}
+
+class AssistantEventFrame {
+  const AssistantEventFrame({
+    required this.version,
+    required this.seq,
+    required this.deviceTimestampMs,
+    required this.eventId,
+    required this.action,
+  });
+
+  final int version;
+  final int seq;
+  final int deviceTimestampMs;
+  final String eventId;
+  final String action;
+}
+
 class BleParseResult {
   const BleParseResult.success({
     required this.type,
@@ -196,6 +239,8 @@ class BleParseResult {
     this.sosEvent,
     this.buttonEvent,
     this.fallConfirmation,
+    this.alertEvent,
+    this.assistantEvent,
   })  : ok = true,
         errorCode = null;
 
@@ -210,7 +255,9 @@ class BleParseResult {
         deviceStatus = null,
         sosEvent = null,
         buttonEvent = null,
-        fallConfirmation = null;
+        fallConfirmation = null,
+        alertEvent = null,
+        assistantEvent = null;
 
   final bool ok;
   final String? errorCode;
@@ -224,4 +271,6 @@ class BleParseResult {
   final SosEventFrame? sosEvent;
   final ButtonEventFrame? buttonEvent;
   final FallConfirmationFrame? fallConfirmation;
+  final AlertEventFrame? alertEvent;
+  final AssistantEventFrame? assistantEvent;
 }

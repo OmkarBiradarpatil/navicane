@@ -3,14 +3,38 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/navicane_theme.dart';
+import '../../models/api_models.dart';
 import '../../services/api_client.dart';
 import '../../services/ble_service.dart';
 import '../../services/location_service.dart';
+import '../../services/platform_service.dart';
 import '../../services/sos_coordinator.dart';
 import '../../shared/widgets/status_badge.dart';
 
-class EmergencySosScreen extends StatelessWidget {
+class EmergencySosScreen extends StatefulWidget {
   const EmergencySosScreen({super.key});
+
+  @override
+  State<EmergencySosScreen> createState() => _EmergencySosScreenState();
+}
+
+class _EmergencySosScreenState extends State<EmergencySosScreen> {
+  EmergencyProfile? _profile;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    final api = context.read<NavicaneApiClient>();
+    if (!api.isAuthenticated) return;
+    try {
+      final p = await api.getEmergencyProfile();
+      if (mounted) setState(() => _profile = p);
+    } catch (_) {}
+  }
 
   Future<void> _openEmergencyDialer() async {
     final uri = Uri(scheme: 'tel', path: '112');
@@ -22,6 +46,34 @@ class EmergencySosScreen extends StatelessWidget {
       'https://www.openstreetmap.org/?mlat=$lat&mlon=$lon#map=17/$lat/$lon',
     );
     await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  String _honestTelegramSummary(SosCoordinator sos, SosSessionOut? active) {
+    if (sos.phase == SosDeliveryPhase.acquiringGps) {
+      return 'SOS triggered · Waiting for GPS location';
+    }
+    if (sos.phase == SosDeliveryPhase.submitting) {
+      return 'Sending emergency alert to backend...';
+    }
+    if (sos.phase == SosDeliveryPhase.unconfirmedOfflineRetrying) {
+      return 'Backend unreachable · Queued for retry';
+    }
+    if (active == null) return 'Idle';
+    if (sos.deliveries.isEmpty) {
+      return 'Backend accepted · No linked Telegram caregivers notified yet';
+    }
+    final sent = sos.deliveries.where((d) => d.status == 'SENT').length;
+    final failed = sos.deliveries.where((d) => d.status == 'FAILED').length;
+    if (sent > 0 && failed == 0) {
+      return 'Telegram delivered ($sent caregiver${sent == 1 ? '' : 's'})';
+    }
+    if (sent > 0 && failed > 0) {
+      return 'Telegram partial delivery ($sent sent, $failed failed)';
+    }
+    if (failed > 0) {
+      return 'Telegram delivery failed ($failed failed)';
+    }
+    return 'Telegram dispatch pending';
   }
 
   @override
@@ -116,7 +168,7 @@ class EmergencySosScreen extends StatelessWidget {
                     child: Text(
                       !api.isConfigured
                           ? 'Backend URL is not configured in Settings. SOS cannot reach caregivers until an HTTPS NAVICANE backend is configured.'
-                          : 'Sign in under Settings so SOS alerts can be authenticated and dispatched to your linked caregivers.',
+                          : 'Device setup required in Settings before SOS alerts can be authenticated and dispatched to your linked caregivers.',
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                   ),
@@ -201,6 +253,106 @@ class EmergencySosScreen extends StatelessWidget {
             ),
 
             const SizedBox(height: 16),
+
+            // Prominent Emergency Information Card (Profile + Contacts + Honest Delivery Status)
+            if (active != null || sos.phase != SosDeliveryPhase.idle)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Card(
+                  color: NavicaneColors.emergencySoft,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.medical_information,
+                              color: NavicaneColors.emergency,
+                            ),
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Text(
+                                'Emergency Information',
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                  color: NavicaneColors.emergency,
+                                ),
+                              ),
+                            ),
+                            StatusBadge(
+                              label: active?.emergencyStatus ??
+                                  sos.phase.name.toUpperCase(),
+                              tone: BadgeTone.danger,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Telegram Status: ${_honestTelegramSummary(sos, active)}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Location: ${loc.latest.hasCoordinates ? "${loc.latest.latitude!.toStringAsFixed(5)}, ${loc.latest.longitude!.toStringAsFixed(5)} (${loc.latest.freshness.name.toUpperCase()})" : "Unavailable"}',
+                        ),
+                        const Divider(height: 20),
+                        if (_profile == null)
+                          const Text(
+                            'No Emergency Profile saved yet. Configure your blood group and contacts in Settings > Emergency Profile.',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          )
+                        else ...[
+                          Text(
+                            'Name: ${_profile!.fullName}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            'Blood Group: ${_profile!.bloodGroup}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: NavicaneColors.emergency,
+                            ),
+                          ),
+                          if (_profile!.medicalNotes != null &&
+                              _profile!.medicalNotes!.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                'Medical Notes: ${_profile!.medicalNotes!}',
+                              ),
+                            ),
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            onPressed: () => PlatformService.openDialer(
+                              _profile!.primaryContactPhone,
+                            ),
+                            icon: const Icon(Icons.call),
+                            label: Text(
+                              'Call ${_profile!.primaryContactName}: ${_profile!.primaryContactPhone}',
+                            ),
+                          ),
+                          if (_profile!.secondaryContactName != null &&
+                              _profile!.secondaryContactPhone != null) ...[
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              onPressed: () => PlatformService.openDialer(
+                                _profile!.secondaryContactPhone!,
+                              ),
+                              icon: const Icon(Icons.call_outlined),
+                              label: Text(
+                                'Call ${_profile!.secondaryContactName!}: ${_profile!.secondaryContactPhone!}',
+                              ),
+                            ),
+                          ],
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
 
             // Active Emergency & Location-Sharing Status
             if (active != null)

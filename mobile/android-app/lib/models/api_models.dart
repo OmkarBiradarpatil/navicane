@@ -341,3 +341,115 @@ class TelegramLinkOut {
   final DateTime expiresAt;
   final String? deepLink;
 }
+
+class DeviceProvisionOut {
+  const DeviceProvisionOut({
+    required this.token,
+    required this.refreshToken,
+    required this.user,
+    required this.device,
+    this.deviceSecret,
+  });
+
+  factory DeviceProvisionOut.fromJson(Map<String, dynamic> json) =>
+      DeviceProvisionOut(
+        token: json['token'] as String,
+        refreshToken: json['refresh_token'] as String,
+        user: UserOut.fromJson(json['user'] as Map<String, dynamic>),
+        device: DeviceOut.fromJson(json['device'] as Map<String, dynamic>),
+        deviceSecret: json['device_secret'] as String?,
+      );
+
+  final String token;
+  final String refreshToken;
+  final UserOut user;
+  final DeviceOut device;
+  final String? deviceSecret;
+}
+
+class EmergencyProfile {
+  const EmergencyProfile({
+    required this.fullName,
+    required this.bloodGroup,
+    required this.primaryContactName,
+    required this.primaryContactPhone,
+    this.secondaryContactName,
+    this.secondaryContactPhone,
+    this.medicalNotes,
+    this.caregiverNotes,
+    this.id,
+    this.userId,
+    this.updatedAt,
+  });
+
+  factory EmergencyProfile.fromJson(Map<String, dynamic> json) =>
+      EmergencyProfile(
+        id: json['id'] as String?,
+        userId: json['user_id'] as String?,
+        fullName: (json['full_name'] as String?) ?? '',
+        bloodGroup: (json['blood_group'] as String?) ?? 'Unknown',
+        primaryContactName: (json['primary_contact_name'] as String?) ?? '',
+        primaryContactPhone: (json['primary_contact_phone'] as String?) ?? '',
+        secondaryContactName: json['secondary_contact_name'] as String?,
+        secondaryContactPhone: json['secondary_contact_phone'] as String?,
+        medicalNotes: json['medical_notes'] as String?,
+        caregiverNotes: json['caregiver_notes'] as String?,
+        updatedAt: json['updated_at'] != null
+            ? DateTime.tryParse(json['updated_at'] as String)
+            : null,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'full_name': fullName.trim(),
+        'blood_group': bloodGroup.trim(),
+        'primary_contact_name': primaryContactName.trim(),
+        'primary_contact_phone': primaryContactPhone.trim(),
+        if (secondaryContactName != null &&
+            secondaryContactName!.trim().isNotEmpty)
+          'secondary_contact_name': secondaryContactName!.trim(),
+        if (secondaryContactPhone != null &&
+            secondaryContactPhone!.trim().isNotEmpty)
+          'secondary_contact_phone': secondaryContactPhone!.trim(),
+        if (medicalNotes != null && medicalNotes!.trim().isNotEmpty)
+          'medical_notes': medicalNotes!.trim(),
+        if (caregiverNotes != null && caregiverNotes!.trim().isNotEmpty)
+          'caregiver_notes': caregiverNotes!.trim(),
+      };
+
+  final String? id;
+  final String? userId;
+  final String fullName;
+  final String bloodGroup;
+  final String primaryContactName;
+  final String primaryContactPhone;
+  final String? secondaryContactName;
+  final String? secondaryContactPhone;
+  final String? medicalNotes;
+  final String? caregiverNotes;
+  final DateTime? updatedAt;
+}
+
+class PendingInvitationItem {
+  const PendingInvitationItem({
+    required this.id,
+    required this.caregiverEmail,
+    required this.inviteCode,
+    required this.status,
+    required this.expiresAt,
+  });
+
+  factory PendingInvitationItem.fromJson(Map<String, dynamic> json) =>
+      PendingInvitationItem(
+        id: json['id'] as String,
+        caregiverEmail: (json['caregiver_email'] as String?) ?? '',
+        inviteCode: (json['invite_code'] as String?) ?? '',
+        status: (json['status'] as String?) ?? 'pending',
+        expiresAt: DateTime.parse(json['expires_at'] as String),
+      );
+
+  final String id;
+  final String caregiverEmail;
+  final String inviteCode;
+  final String status;
+  final DateTime expiresAt;
+}

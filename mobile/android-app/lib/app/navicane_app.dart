@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/theme/navicane_theme.dart';
+import '../features/assistant/assistant_sheet.dart';
 import '../features/bluetooth/device_discovery_screen.dart';
 import '../features/dashboard/home_dashboard_screen.dart';
 import '../features/emergency/emergency_sos_screen.dart';
@@ -10,11 +11,15 @@ import '../features/onboarding/onboarding_screen.dart';
 import '../features/onboarding/splash_screen.dart';
 import '../features/permissions/permissions_screen.dart';
 import '../features/settings/settings_screen.dart';
+import '../features/setup/device_setup_screen.dart';
+import '../models/api_models.dart';
 import '../services/api_client.dart';
 import '../services/ble_service.dart';
 import '../services/location_service.dart';
 import '../services/permission_service.dart';
+import '../services/platform_service.dart';
 import '../services/sos_coordinator.dart';
+import '../services/voice_manager.dart';
 
 class NavicaneApp extends StatelessWidget {
   const NavicaneApp({super.key});
@@ -27,6 +32,7 @@ class NavicaneApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => LocationService()),
         ChangeNotifierProvider(create: (_) => NavicaneApiClient()),
         ChangeNotifierProvider(create: (_) => BleService()),
+        ChangeNotifierProvider(create: (_) => VoiceManager()),
         ChangeNotifierProxyProvider2<NavicaneApiClient, LocationService,
             SosCoordinator>(
           create: (ctx) => SosCoordinator(
@@ -67,6 +73,7 @@ class _AppBootstrapShellState extends State<_AppBootstrapShell>
   bool _permissionsStepDone = false;
   int _tabIndex = 0;
   DateTime _lastTelemetryForwardUtc = DateTime.fromMillisecondsSinceEpoch(0);
+  EmergencyProfile? _cachedProfile;
 
   @override
   void initState() {
@@ -84,15 +91,33 @@ class _AppBootstrapShellState extends State<_AppBootstrapShell>
     final api = context.read<NavicaneApiClient>();
     final ble = context.read<BleService>();
     final sos = context.read<SosCoordinator>();
+    final voice = context.read<VoiceManager>();
 
     await Future.wait([
       perm.refreshStatuses(),
       api.initialize(),
       ble.initializeAdapterListener(),
+      voice.initialize(),
     ]);
     await sos.initialize(isAuthenticated: api.isAuthenticated);
+    if (api.isAuthenticated) {
+      try {
+        _cachedProfile = await api.getEmergencyProfile();
+      } catch (_) {}
+    }
 
-    ble.onValidatedSosEvent = (event) {
+    ble.onValidatedSosEvent = (event) async {
+      final loc = context.read<LocationService>().latest;
+      await PlatformService.startForegroundService(
+        title: 'NAVICANE SOS Active',
+        body: 'Emergency session active and sharing location',
+      );
+      await voice.announceSosActivated(
+        profile: _cachedProfile,
+        locationStatusText: loc.hasCoordinates
+            ? 'GPS coordinates acquired'
+            : 'waiting for GPS location',
+      );
       sos.triggerSosFromBle(
         event,
         pairedBackendDeviceId: api.pairedDeviceId,
@@ -103,8 +128,21 @@ class _AppBootstrapShellState extends State<_AppBootstrapShell>
     };
 
     ble.onFallConfirmationRequired = (_) {
+      voice.announceFallConfirmationPrompt();
       if (mounted) {
         setState(() => _tabIndex = 2);
+      }
+    };
+
+    ble.onAlertEvent = (alert) {
+      voice.handleBleAlertEvent(alert);
+    };
+
+    ble.onAssistantEvent = (_) async {
+      await voice.announceAssistantActivated();
+      final launched = await PlatformService.launchVoiceAssistant();
+      if (!launched && mounted) {
+        _openAssistantSheet();
       }
     };
 
@@ -132,7 +170,21 @@ class _AppBootstrapShellState extends State<_AppBootstrapShell>
         _permissionsStepDone = onboardingDone;
         _initializing = false;
       });
+      if (api.isAuthenticated) {
+        voice.announceAppReady();
+      }
     }
+  }
+
+  void _openAssistantSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => AssistantCommandSheet(
+        emergencyProfile: _cachedProfile,
+        onTriggerSos: () => setState(() => _tabIndex = 2),
+      ),
+    );
   }
 
   @override
@@ -175,12 +227,31 @@ class _AppBootstrapShellState extends State<_AppBootstrapShell>
       );
     }
 
+    final api = context.watch<NavicaneApiClient>();
+    if (!api.isAuthenticated) {
+      return DeviceSetupScreen(
+        onSetupComplete: () async {
+          final sos = context.read<SosCoordinator>();
+          final voice = context.read<VoiceManager>();
+          await sos.initialize(isAuthenticated: true);
+          try {
+            _cachedProfile = await api.getEmergencyProfile();
+          } catch (_) {}
+          await voice.announceAppReady();
+          if (mounted) setState(() {});
+        },
+      );
+    }
+
     final tabs = [
-      HomeDashboardScreen(onOpenSosTab: () => setState(() => _tabIndex = 2)),
+      HomeDashboardScreen(
+        onOpenSosTab: () => setState(() => _tabIndex = 2),
+        onOpenAssistant: _openAssistantSheet,
+      ),
       const DeviceDiscoveryScreen(),
       const EmergencySosScreen(),
       const HistoryScreen(),
-      const SettingsScreen(),
+      SettingsScreen(onDeviceRevoked: () => setState(() => _tabIndex = 0)),
     ];
 
     return Scaffold(

@@ -15,9 +15,14 @@ import '../location/gps_status_screen.dart';
 import '../permissions/permissions_screen.dart';
 
 class HomeDashboardScreen extends StatelessWidget {
-  const HomeDashboardScreen({super.key, required this.onOpenSosTab});
+  const HomeDashboardScreen({
+    super.key,
+    required this.onOpenSosTab,
+    this.onOpenAssistant,
+  });
 
   final VoidCallback onOpenSosTab;
+  final VoidCallback? onOpenAssistant;
 
   @override
   Widget build(BuildContext context) {
@@ -248,7 +253,20 @@ class HomeDashboardScreen extends StatelessWidget {
             ),
           ),
 
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
+          if (onOpenAssistant != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: OutlinedButton.icon(
+                onPressed: onOpenAssistant,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
+                ),
+                icon: const Icon(Icons.mic),
+                label: const Text('Voice Assistant & Quick Actions'),
+              ),
+            ),
+          const SizedBox(height: 8),
           ElevatedButton.icon(
             onPressed: onOpenSosTab,
             style: ElevatedButton.styleFrom(

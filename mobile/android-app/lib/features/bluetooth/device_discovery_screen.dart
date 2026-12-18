@@ -215,7 +215,11 @@ class _ConnectionStatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, tone) = switch (ble.status) {
-      BleConnectionStatus.connected => ('CONNECTED', BadgeTone.success),
+      BleConnectionStatus.liveTelemetry => ('LIVE TELEMETRY', BadgeTone.success),
+      BleConnectionStatus.connected => ('GATT CONNECTED', BadgeTone.info),
+      BleConnectionStatus.notificationsSubscribed =>
+        ('NOTIFICATIONS SUBSCRIBED', BadgeTone.info),
+      BleConnectionStatus.discovered => ('DEVICE DISCOVERED', BadgeTone.info),
       BleConnectionStatus.scanning ||
       BleConnectionStatus.connecting ||
       BleConnectionStatus.discoveringServices ||
