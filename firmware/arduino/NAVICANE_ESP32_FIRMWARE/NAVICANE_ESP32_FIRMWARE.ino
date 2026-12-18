@@ -1981,12 +1981,12 @@ private:
 // ============================================================================
 // 8C. CENTRAL VIBRATION SCHEDULER & INDEPENDENT EVENT ALERT COORDINATOR
 // ============================================================================
-enum class VibPattern : uint8_t { NONE = 0, APPROACHING_SHORT, WALL_DOUBLE, GROUND_DOUBLE_LONG, CRITICAL_RHYTHMIC };
+enum class VibPattern : uint8_t { NONE = 0, APPROACHING_SHORT, WALL_DOUBLE, CRITICAL_DOUBLE, GROUND_TRIPLE };
 
 class VibrationScheduler {
 public:
     explicit VibrationScheduler(IGpio* gpio, uint8_t pin)
-        : gpio_(gpio), pin_(pin), active_(false), motorOn_(false), criticalHold_(false),
+        : gpio_(gpio), pin_(pin), active_(false), motorOn_(false),
           activePattern_(VibPattern::NONE), activePriority_(0),
           step_(0), totalSteps_(0), stepStartMs_(0) {}
 
@@ -2001,18 +2001,7 @@ public:
 #endif
     }
 
-    // Continuous rhythmic vibration while a too-close front object remains critical.
-    void setCriticalContinuous(bool active, uint32_t nowMs) {
-        if (active == criticalHold_) return;
-        criticalHold_ = active;
-        if (criticalHold_) {
-            request(VibPattern::CRITICAL_RHYTHMIC, 3, nowMs);
-        } else if (activePattern_ == VibPattern::CRITICAL_RHYTHMIC) {
-            stop();
-        }
-    }
-
-    // Priority: 3 = Too-Close Critical Object (rhythmic), 2 = Wall (x2) / Ground Anomaly (x2), 1 = Object (x1)
+    // Priority: 3 = Too-Close Critical Object (x2), 2 = Ground Anomaly (x3) / Wall (x2), 1 = Object (x1)
     void request(VibPattern pat, uint8_t priority, uint32_t nowMs) {
         if (pat == VibPattern::NONE) return;
         if (active_ && priority <= activePriority_) return;
@@ -2027,16 +2016,20 @@ public:
             durations_[1] = 140UL; // OFF gap
             durations_[2] = 200UL; // ON
             totalSteps_ = 3;
-        } else if (pat == VibPattern::CRITICAL_RHYTHMIC) {
+        } else if (pat == VibPattern::CRITICAL_DOUBLE) {
+            // Very near front object: vibrate twice once
             durations_[0] = 250UL; // ON
-            durations_[1] = 200UL; // OFF
-            totalSteps_ = 2;
-        } else {
-            // Ground anomaly: two distinct longer pulses separated by a short gap
-            durations_[0] = 280UL; // ON
-            durations_[1] = 140UL; // OFF gap
-            durations_[2] = 280UL; // ON
+            durations_[1] = 150UL; // OFF gap
+            durations_[2] = 250UL; // ON
             totalSteps_ = 3;
+        } else {
+            // Ground anomaly (uneven): vibrate thrice once
+            durations_[0] = 250UL; // ON
+            durations_[1] = 140UL; // OFF gap
+            durations_[2] = 250UL; // ON
+            durations_[3] = 140UL; // OFF gap
+            durations_[4] = 250UL; // ON
+            totalSteps_ = 5;
         }
         active_ = true;
         stepStartMs_ = nowMs;
@@ -2049,11 +2042,6 @@ public:
         stepStartMs_ = nowMs;
         step_++;
         if (step_ >= totalSteps_) {
-            if (activePattern_ == VibPattern::CRITICAL_RHYTHMIC && criticalHold_) {
-                step_ = 0;
-                setMotor(true);
-                return;
-            }
             stop();
             return;
         }
@@ -2079,11 +2067,11 @@ private:
     }
     IGpio* gpio_;
     uint8_t pin_;
-    bool active_, motorOn_, criticalHold_;
+    bool active_, motorOn_;
     VibPattern activePattern_;
     uint8_t activePriority_, step_, totalSteps_;
     uint32_t stepStartMs_;
-    uint32_t durations_[3] = {0, 0, 0};
+    uint32_t durations_[5] = {0, 0, 0, 0, 0};
 };
 
 class IntelligentAlertCoordinator {
@@ -2142,7 +2130,7 @@ private:
                     frontCritActive_ = true;
                     frontCritCnt_ = 0;
                     char id[32]; nextEventId(id, sizeof(id), nowMs);
-                    vib.setCriticalContinuous(true, nowMs);
+                    vib.request(VibPattern::CRITICAL_DOUBLE, 3, nowMs);
                     ble.publishAlertEvent(id, "CRITICAL_OBSTACLE", "FRONT", "CRITICAL", true, 95, nowMs);
                 }
             } else {
@@ -2153,7 +2141,6 @@ private:
                 if (++frontCritClearCnt_ >= kFrontClearSamples) {
                     frontCritActive_ = false;
                     frontCritClearCnt_ = 0;
-                    vib.setCriticalContinuous(false, nowMs);
                 }
             } else {
                 frontCritClearCnt_ = 0;
@@ -2228,7 +2215,7 @@ private:
             const char* evtType = (ground.state == GroundState::POSSIBLE_RAISED_SURFACE)
                 ? "GROUND_POSSIBLE_RAISED_SURFACE"
                 : "GROUND_POSSIBLE_DEPRESSION";
-            vib.request(VibPattern::GROUND_DOUBLE_LONG, 2, nowMs);
+            vib.request(VibPattern::GROUND_TRIPLE, 2, nowMs);
             ble.publishAlertEvent(id, evtType, "DOWNWARD", "WARNING", true, 80, nowMs);
         }
     }
