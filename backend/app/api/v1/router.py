@@ -27,7 +27,7 @@ from app.db.models import (
 from app.db.session import check_db_health, get_db
 from app.events.adapter import DeviceEventAdapter, EventValidationError, SosRoutingError
 from app.sos.state_machine import create_sos_session, record_sos_location, stop_location_sharing
-from app.telegram.dispatcher import dispatch_pending_deliveries_for_session
+from app.telegram.dispatcher import dispatch_pending_deliveries_for_session, get_bot_client
 from app.telegram.handlers import process_telegram_update
 from app.telegram.linking import create_linking_token, revoke_telegram_for_relationship, unlink_telegram
 from app.api.v1.schemas import (
@@ -55,6 +55,8 @@ from app.api.v1.schemas import (
     SOSStopOut,
     TelegramLinkIn,
     TelegramLinkOut,
+    TelegramTestAlertIn,
+    TelegramTestAlertOut,
     UserOut,
 )
 
@@ -1316,3 +1318,120 @@ def get_sos_emergency_profile(
     if not profile:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Emergency profile not configured.")
     return EmergencyProfileOut.model_validate(profile)
+
+
+@router.delete("/profile/emergency", tags=["profile"])
+def delete_emergency_profile(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    profile = db.query(EmergencyProfile).filter(EmergencyProfile.user_id == current_user.id).first()
+    if not profile:
+        return {"ok": True, "deleted": False}
+    profile_id = profile.id
+    db.delete(profile)
+    record_audit_event(
+        db,
+        actor_user_id=current_user.id,
+        entity_type="emergency_profile",
+        entity_id=profile_id,
+        action="EMERGENCY_PROFILE_DELETED",
+    )
+    db.commit()
+    return {"ok": True, "deleted": True}
+
+
+@router.post("/telegram/test-alert", response_model=TelegramTestAlertOut, tags=["telegram"])
+def send_telegram_test_alert(
+    payload: TelegramTestAlertIn | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not auth_rate_limiter.allow(f"tg_test:{current_user.id}"):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many test alert attempts.")
+
+    rel_query = db.query(CaregiverRelationship).filter(
+        CaregiverRelationship.user_id == current_user.id,
+        CaregiverRelationship.status == "active",
+    )
+    if payload and payload.relationship_id:
+        rel_query = rel_query.filter(CaregiverRelationship.id == payload.relationship_id)
+    relationships = rel_query.all()
+    if not relationships:
+        return TelegramTestAlertOut(
+            ok=False,
+            delivered_count=0,
+            failed_count=0,
+            message="No active caregiver relationships found.",
+            results=[],
+        )
+
+    client = get_bot_client()
+    results: list[dict] = []
+    delivered = 0
+    failed = 0
+    owner_name = current_user.full_name.strip() or current_user.email
+
+    for rel in relationships:
+        link = (
+            db.query(TelegramLink)
+            .filter(TelegramLink.relationship_id == rel.id, TelegramLink.status == "LINKED")
+            .first()
+        )
+        if not link:
+            failed += 1
+            results.append(
+                {
+                    "relationship_id": rel.id,
+                    "status": "FAILED",
+                    "error": "Telegram is not linked for this caregiver.",
+                }
+            )
+            continue
+
+        send_res = client.send_message(
+            chat_id=link.telegram_chat_id,
+            text=(
+                f"NAVICANE Test Alert\n"
+                f"Owner: {owner_name}\n"
+                "Your Telegram caregiver link is active and verified. "
+                "This is a test notification only (no emergency)."
+            ),
+        )
+        if send_res.ok:
+            delivered += 1
+            results.append(
+                {
+                    "relationship_id": rel.id,
+                    "status": "SENT",
+                    "provider_ref": send_res.provider_ref,
+                }
+            )
+        else:
+            failed += 1
+            results.append(
+                {
+                    "relationship_id": rel.id,
+                    "status": "FAILED",
+                    "error": send_res.error_message or send_res.error_category or "Telegram delivery failed.",
+                }
+            )
+
+    record_audit_event(
+        db,
+        actor_user_id=current_user.id,
+        entity_type="telegram",
+        entity_id=current_user.id,
+        action="TELEGRAM_TEST_ALERT",
+        metadata={"delivered": delivered, "failed": failed},
+    )
+    db.commit()
+
+    return TelegramTestAlertOut(
+        ok=delivered > 0 and failed == 0,
+        delivered_count=delivered,
+        failed_count=failed,
+        message=(
+            f"Test alert delivered to {delivered} caregiver(s)."
+            if delivered > 0 and failed == 0
+            else f"Test alert delivered: {delivered}, failed: {failed}."
+        ),
+        results=results,
+    )

@@ -114,6 +114,10 @@ class BleService extends ChangeNotifier {
   String? get lastProtocolError => _lastProtocolError;
   String? get lastEventSummary => _lastEventSummary;
   DateTime? get lastTelemetryAtUtc => _lastTelemetryAtUtc;
+  bool get isTelemetryFresh =>
+      _lastTelemetryAtUtc != null &&
+      DateTime.now().toUtc().difference(_lastTelemetryAtUtc!) <=
+          const Duration(seconds: 15);
   bool get hasImuFallDetector => _latestDeviceStatus?.mpuAvailable == true;
   bool get isConnected =>
       _status == BleConnectionStatus.connected ||

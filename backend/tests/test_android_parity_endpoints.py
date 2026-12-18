@@ -183,3 +183,25 @@ def test_emergency_profile_crud_validation_and_sos_authz(client: TestClient):
         headers={"Authorization": f"Bearer {other_token}"},
     )
     assert denied.status_code == 403
+
+    # Delete emergency profile
+    deleted = client.delete("/api/v1/profile/emergency", headers=headers)
+    assert deleted.status_code == 200
+    assert deleted.json()["deleted"] is True
+    assert client.get("/api/v1/profile/emergency", headers=headers).status_code == 404
+
+
+def test_telegram_test_alert_endpoint(client: TestClient):
+    prov = client.post(
+        "/api/v1/auth/device-provision",
+        json={"device_identifier": "android-tg-001", "full_name": "Kiran Rao"},
+    )
+    assert prov.status_code == 201
+    token = prov.json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # No caregivers yet -> ok=False
+    empty_res = client.post("/api/v1/telegram/test-alert", headers=headers, json={})
+    assert empty_res.status_code == 200
+    assert empty_res.json()["ok"] is False
+    assert empty_res.json()["delivered_count"] == 0

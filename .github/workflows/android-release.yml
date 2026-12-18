@@ -172,15 +172,18 @@ jobs:
         run: |
           set -euo pipefail
           DEBUG_APK="build/app/outputs/flutter-apk/app-debug.apk"
+          FINAL_APK="build/app/outputs/flutter-apk/NAVICANE_FINAL_2.0.apk"
           test -s "$DEBUG_APK"
           "$APK_SIGNER" verify "$DEBUG_APK"
-          sha256sum "$DEBUG_APK" > SHA256SUMS.txt
+          cp "$DEBUG_APK" "$FINAL_APK"
+          sha256sum "$FINAL_APK" "$DEBUG_APK" > SHA256SUMS.txt
 
           if [ "$RELEASE_SIGNED" = "true" ]; then
             RELEASE_APK="build/app/outputs/flutter-apk/app-release.apk"
             test -s "$RELEASE_APK"
             "$APK_SIGNER" verify "$RELEASE_APK"
-            sha256sum "$RELEASE_APK" >> SHA256SUMS.txt
+            cp "$RELEASE_APK" "$FINAL_APK"
+            sha256sum "$FINAL_APK" "$RELEASE_APK" "$DEBUG_APK" > SHA256SUMS.txt
           fi
 
           cat SHA256SUMS.txt
@@ -190,6 +193,7 @@ jobs:
         with:
           name: navicane-android-apk
           path: |
+            mobile/android-app/build/app/outputs/flutter-apk/NAVICANE_FINAL_2.0.apk
             mobile/android-app/build/app/outputs/flutter-apk/app-debug.apk
             mobile/android-app/SHA256SUMS.txt
 
@@ -206,10 +210,11 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/android-v') && steps.signing.outputs.signed == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          name: "NAVICANE Android ${{ github.ref_name }}"
+          name: "NAVICANE FINAL 2.0 (${{ github.ref_name }})"
           draft: false
           prerelease: false
           files: |
+            mobile/android-app/build/app/outputs/flutter-apk/NAVICANE_FINAL_2.0.apk
             mobile/android-app/build/app/outputs/flutter-apk/app-release.apk
             mobile/android-app/SHA256SUMS.txt
           body: |

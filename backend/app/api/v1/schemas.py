@@ -285,3 +285,15 @@ class EmergencyProfileOut(BaseModel):
     medical_notes: str | None = None
     caregiver_notes: str | None = None
     updated_at: datetime
+
+
+class TelegramTestAlertIn(BaseModel):
+    relationship_id: str | None = None
+
+
+class TelegramTestAlertOut(BaseModel):
+    ok: bool
+    delivered_count: int
+    failed_count: int
+    message: str
+    results: list[dict]

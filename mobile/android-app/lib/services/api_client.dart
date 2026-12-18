@@ -29,17 +29,23 @@ class NavicaneApiClient extends ChangeNotifier {
 
   static const _keyBaseUrl = 'navicane_backend_base_url';
   static const _keyAllowHttp = 'navicane_allow_http_dev';
+  static const _keySecondaryBaseUrl = 'navicane_secondary_backend_url';
+  static const _keySecondaryAllowHttp = 'navicane_secondary_allow_http';
   static const _keyPairedDeviceId = 'navicane_paired_device_id';
   static const _keyPairedDeviceIdent = 'navicane_paired_device_identifier';
   static const _keyToken = 'navicane_jwt_token';
   static const _keyRefreshToken = 'navicane_refresh_token';
   static const _keyDeviceSecret = 'navicane_device_secret';
+  static const _keyCachedProfile = 'navicane_cached_emergency_profile';
 
   final http.Client _http;
   final FlutterSecureStorage _secureStorage;
 
   String _baseUrl = '';
   bool _allowHttpForLocalDev = false;
+  String _secondaryBaseUrl = '';
+  bool _secondaryAllowHttp = false;
+  bool _usingSecondary = false;
   String? _accessToken;
   String? _refreshToken;
   UserOut? _currentUser;
@@ -50,8 +56,15 @@ class NavicaneApiClient extends ChangeNotifier {
   String? _lastError;
 
   String get baseUrl => _baseUrl;
+  String get secondaryBaseUrl => _secondaryBaseUrl;
   bool get allowHttpForLocalDev => _allowHttpForLocalDev;
-  bool get isConfigured => _baseUrl.isNotEmpty;
+  bool get secondaryAllowHttp => _secondaryAllowHttp;
+  bool get usingSecondary => _usingSecondary;
+  String get activeBaseUrl =>
+      (_usingSecondary && _secondaryBaseUrl.isNotEmpty)
+          ? _secondaryBaseUrl
+          : _baseUrl;
+  bool get isConfigured => _baseUrl.isNotEmpty || _secondaryBaseUrl.isNotEmpty;
   bool get isAuthenticated => _accessToken != null && _currentUser != null;
   UserOut? get currentUser => _currentUser;
   String? get pairedDeviceId => _pairedDeviceId;
@@ -64,6 +77,8 @@ class NavicaneApiClient extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     _baseUrl = prefs.getString(_keyBaseUrl) ?? '';
     _allowHttpForLocalDev = prefs.getBool(_keyAllowHttp) ?? false;
+    _secondaryBaseUrl = prefs.getString(_keySecondaryBaseUrl) ?? '';
+    _secondaryAllowHttp = prefs.getBool(_keySecondaryAllowHttp) ?? false;
     _pairedDeviceId = prefs.getString(_keyPairedDeviceId);
     _pairedDeviceIdentifier = prefs.getString(_keyPairedDeviceIdent);
     _accessToken = await _secureStorage.read(key: _keyToken);
@@ -104,30 +119,77 @@ class NavicaneApiClient extends ChangeNotifier {
     return null;
   }
 
+  Future<String?> configureSecondaryBackendUrl(
+    String rawUrl, {
+    bool allowHttpForLocalDev = true,
+  }) async {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) {
+      _secondaryBaseUrl = '';
+      _secondaryAllowHttp = false;
+      _usingSecondary = false;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_keySecondaryBaseUrl);
+      await prefs.remove(_keySecondaryAllowHttp);
+      notifyListeners();
+      return null;
+    }
+    final validationError = AppConfig.validateBackendUrl(
+      trimmed,
+      allowHttpForLocalDev: allowHttpForLocalDev,
+    );
+    if (validationError != null) return validationError;
+
+    _secondaryBaseUrl = AppConfig.normalizeBaseUrl(trimmed);
+    _secondaryAllowHttp = allowHttpForLocalDev;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keySecondaryBaseUrl, _secondaryBaseUrl);
+    await prefs.setBool(_keySecondaryAllowHttp, _secondaryAllowHttp);
+    await checkHealth();
+    notifyListeners();
+    return null;
+  }
+
+  Future<bool> _pingHealth(String url) async {
+    if (url.isEmpty) return false;
+    try {
+      final res = await _http
+          .get(Uri.parse('$url/api/v1/health'))
+          .timeout(AppConfig.apiTimeout);
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<bool> checkHealth() async {
     if (!isConfigured) {
       _backendReachable = false;
+      _usingSecondary = false;
       _lastError = 'Backend URL not configured.';
       notifyListeners();
       return false;
     }
-    try {
-      final res = await _http
-          .get(Uri.parse('$_baseUrl/api/v1/health'))
-          .timeout(AppConfig.apiTimeout);
-      _backendReachable = res.statusCode >= 200 && res.statusCode < 300;
-      if (_backendReachable) {
-        _lastSyncUtc = DateTime.now().toUtc();
-        _lastError = null;
-      } else {
-        _lastError = 'Backend health check returned HTTP ${res.statusCode}.';
-      }
-    } catch (e) {
-      _backendReachable = false;
-      _lastError = 'Backend unreachable: $e';
+    if (_baseUrl.isNotEmpty && await _pingHealth(_baseUrl)) {
+      _usingSecondary = false;
+      _backendReachable = true;
+      _lastSyncUtc = DateTime.now().toUtc();
+      _lastError = null;
+      notifyListeners();
+      return true;
     }
+    if (_secondaryBaseUrl.isNotEmpty && await _pingHealth(_secondaryBaseUrl)) {
+      _usingSecondary = true;
+      _backendReachable = true;
+      _lastSyncUtc = DateTime.now().toUtc();
+      _lastError = null;
+      notifyListeners();
+      return true;
+    }
+    _backendReachable = false;
+    _lastError = 'Configured backend(s) unreachable.';
     notifyListeners();
-    return _backendReachable;
+    return false;
   }
 
   Future<AuthOut> login({
@@ -267,12 +329,33 @@ class NavicaneApiClient extends ChangeNotifier {
     await logout();
   }
 
+  Future<EmergencyProfile?> getCachedEmergencyProfile() async {
+    final raw = await _secureStorage.read(key: _keyCachedProfile);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return EmergencyProfile.fromJson(
+        jsonDecode(raw) as Map<String, dynamic>,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<EmergencyProfile?> getEmergencyProfile() async {
     try {
       final json = await _requestJson('GET', '/api/v1/profile/emergency');
-      return EmergencyProfile.fromJson(json as Map<String, dynamic>);
+      final profile =
+          EmergencyProfile.fromJson(json as Map<String, dynamic>);
+      await _secureStorage.write(
+        key: _keyCachedProfile,
+        value: jsonEncode(profile.toJson()),
+      );
+      return profile;
     } on ApiException catch (e) {
       if (e.statusCode == 404) return null;
+      if (e.isNetworkError) {
+        return getCachedEmergencyProfile();
+      }
       rethrow;
     }
   }
@@ -286,6 +369,10 @@ class NavicaneApiClient extends ChangeNotifier {
       body: profile.toJson(),
     );
     final saved = EmergencyProfile.fromJson(json as Map<String, dynamic>);
+    await _secureStorage.write(
+      key: _keyCachedProfile,
+      value: jsonEncode(saved.toJson()),
+    );
     if (_currentUser != null) {
       _currentUser = UserOut(
         id: _currentUser!.id,
@@ -297,6 +384,30 @@ class NavicaneApiClient extends ChangeNotifier {
     }
     notifyListeners();
     return saved;
+  }
+
+  Future<void> deleteEmergencyProfile() async {
+    await _requestJson('DELETE', '/api/v1/profile/emergency');
+    await _secureStorage.delete(key: _keyCachedProfile);
+    notifyListeners();
+  }
+
+  Future<Map<String, dynamic>> sendTelegramTestAlert({
+    String? relationshipId,
+  }) async {
+    final json = await _requestJson(
+      'POST',
+      '/api/v1/telegram/test-alert',
+      body: {
+        if (relationshipId != null) 'relationship_id': relationshipId,
+      },
+    );
+    return json as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getTelegramStatus() async {
+    final json = await _requestJson('GET', '/api/v1/telegram/status');
+    return json as Map<String, dynamic>;
   }
 
   Future<UserOut> fetchMe() async {
@@ -501,7 +612,7 @@ class NavicaneApiClient extends ChangeNotifier {
     try {
       final res = await _http
           .post(
-            Uri.parse('$_baseUrl/api/v1/auth/refresh'),
+            Uri.parse('$activeBaseUrl/api/v1/auth/refresh'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({'refresh_token': _refreshToken}),
           )
@@ -529,7 +640,7 @@ class NavicaneApiClient extends ChangeNotifier {
       throw ApiException('Authentication required.', statusCode: 401);
     }
 
-    final uri = Uri.parse('$_baseUrl$path');
+    final primaryOrActive = activeBaseUrl;
     final headers = <String, String>{
       'Content-Type': 'application/json',
       if (requiresAuth && _accessToken != null)
@@ -541,31 +652,41 @@ class NavicaneApiClient extends ChangeNotifier {
       response = await ApiHttpTransport.send(
         client: _http,
         method: method,
-        uri: uri,
+        uri: Uri.parse('$primaryOrActive$path'),
         headers: headers,
         body: body,
         timeout: AppConfig.apiTimeout,
       );
     } on ArgumentError {
       rethrow;
-    } on TimeoutException {
-      _backendReachable = false;
-      _lastError = 'Request timed out.';
-      notifyListeners();
-      throw ApiException('Request timed out.', isNetworkError: true);
-    } on SocketException {
-      _backendReachable = false;
-      _lastError = 'No internet connection or backend unreachable.';
-      notifyListeners();
-      throw ApiException(
-        'No internet connection or backend unreachable.',
-        isNetworkError: true,
-      );
-    } catch (e) {
-      _backendReachable = false;
-      _lastError = 'Network error: $e';
-      notifyListeners();
-      throw ApiException('Network error: $e', isNetworkError: true);
+    } catch (firstErr) {
+      if (!_usingSecondary && _secondaryBaseUrl.isNotEmpty) {
+        try {
+          response = await ApiHttpTransport.send(
+            client: _http,
+            method: method,
+            uri: Uri.parse('$_secondaryBaseUrl$path'),
+            headers: headers,
+            body: body,
+            timeout: AppConfig.apiTimeout,
+          );
+          _usingSecondary = true;
+        } catch (_) {
+          _backendReachable = false;
+          _lastError = 'Primary & secondary backends unreachable: $firstErr';
+          notifyListeners();
+          throw ApiException(_lastError!, isNetworkError: true);
+        }
+      } else {
+        _backendReachable = false;
+        _lastError = firstErr is TimeoutException
+            ? 'Request timed out.'
+            : firstErr is SocketException
+                ? 'No internet connection or backend unreachable.'
+                : 'Network error: $firstErr';
+        notifyListeners();
+        throw ApiException(_lastError!, isNetworkError: true);
+      }
     }
 
     if (response.statusCode == 401 && requiresAuth && allowRetryAfterRefresh) {

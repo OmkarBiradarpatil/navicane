@@ -113,3 +113,15 @@ navicane/
 - **[HARDWARE_HANDOVER.md](HARDWARE_HANDOVER.md)** — Authoritative hardware BOM, ESP32 board questions, frozen BLE GATT v1 (`FE60`–`FE65`) contract, GPIO reconciliation (`PENDING HARDWARE APPROVAL`), electrical safety gates, staged assembly, and sign-off checklist.
 - **[SOFTWARE_HANDOVER.md](SOFTWARE_HANDOVER.md)** — Complete software architecture, environment variable matrix, API contract, SOS/GPS/Telegram workflows, Virtual Device Lab demo guide, full test results, release manifest, and known limitations.
 - **[Third-Party Notices](docs/THIRD_PARTY_NOTICES.md)** — Open-source attribution and licensing notices.
+
+---
+
+## 7. NAVICANE FINAL 2.0 Android Companion (`mobile/android-app`)
+
+- **Package ID / Version:** `com.navicane.app` (`2.0.0+2`), `minSdk 26`, `targetSdk 34`, `compileSdk 36`
+- **Passwordless Device Provisioning:** First-launch setup provisions a per-device identity via `POST /api/v1/auth/device-provision` with Android Keystore-backed `FlutterSecureStorage` credentials and `POST /api/v1/devices/{id}/revoke` reset support.
+- **Connect Telegram (`@NavicaneCareBot`):** One-tap pairing code generation (`POST /api/v1/telegram/link`), status verification, and real **Send Test Alert** (`POST /api/v1/telegram/test-alert`) with server-side bot token security.
+- **Dual-Backend Resilience:** Supports Primary HTTPS production and Secondary local Wi-Fi laptop backends with automatic failover, encrypted offline Emergency Profile cache, and offline SOS queue.
+- **Three-Language Voice (`VoiceManager`):** English (default), Hindi, and Kannada spoken guidance (`flutter_tts`) independent of written UI language, with emergency priority interruption and optional spoken Emergency Profile details during SOS.
+- **Real ESP32 BLE (`FE60`–`FE65`) & Hardware Honesty:** Live telemetry freshness checks, obstacle/wall `ALERT_EVENT` voice guidance, `ACTION_VOICE_COMMAND` assistant handoff with in-app fallback, and explicit `BLOCKED` fall-detection status when no IMU (`mpu: true`) is present.
+- **CI & APK Artifacts:** Built and signature-verified by [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml) (`NAVICANE_FINAL_2.0.apk` + `SHA256SUMS.txt`).

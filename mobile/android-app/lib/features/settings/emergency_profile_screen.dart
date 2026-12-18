@@ -289,6 +289,47 @@ class _EmergencyProfileScreenState extends State<EmergencyProfileScreen> {
                           : const Icon(Icons.save),
                       label: Text(_saving ? 'Saving...' : 'Save Emergency Profile'),
                     ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: _saving
+                          ? null
+                          : () async {
+                              setState(() => _saving = true);
+                              try {
+                                await context
+                                    .read<NavicaneApiClient>()
+                                    .deleteEmergencyProfile();
+                                if (!mounted) return;
+                                _fullNameCtrl.clear();
+                                _primaryNameCtrl.clear();
+                                _primaryPhoneCtrl.clear();
+                                _secondaryNameCtrl.clear();
+                                _secondaryPhoneCtrl.clear();
+                                _medicalNotesCtrl.clear();
+                                _caregiverNotesCtrl.clear();
+                                setState(() {
+                                  _saving = false;
+                                  _statusMessage = 'Emergency profile deleted.';
+                                  _statusIsError = false;
+                                });
+                              } catch (e) {
+                                if (!mounted) return;
+                                setState(() {
+                                  _saving = false;
+                                  _statusMessage = 'Delete failed: $e';
+                                  _statusIsError = true;
+                                });
+                              }
+                            },
+                      icon: const Icon(
+                        Icons.delete_outline,
+                        color: NavicaneColors.emergency,
+                      ),
+                      label: const Text(
+                        'Delete Emergency Profile',
+                        style: TextStyle(color: NavicaneColors.emergency),
+                      ),
+                    ),
                   ],
                 ),
               ),

@@ -20,8 +20,10 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final _urlCtrl = TextEditingController();
+  final _secondaryUrlCtrl = TextEditingController();
 
   bool _allowHttpDev = false;
+  bool _allowSecondaryHttp = true;
   bool _busy = false;
   String? _feedback;
 
@@ -31,6 +33,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final api = context.read<NavicaneApiClient>();
     _urlCtrl.text = api.baseUrl;
     _allowHttpDev = api.allowHttpForLocalDev;
+    _secondaryUrlCtrl.text = api.secondaryBaseUrl;
+    _allowSecondaryHttp = api.secondaryAllowHttp;
   }
 
   Future<void> _saveBackendUrl() async {
@@ -38,14 +42,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _busy = true;
       _feedback = null;
     });
-    final err = await context.read<NavicaneApiClient>().configureBackendUrl(
-          _urlCtrl.text,
-          allowHttpForLocalDev: _allowHttpDev,
-        );
+    final api = context.read<NavicaneApiClient>();
+    final err = await api.configureBackendUrl(
+      _urlCtrl.text,
+      allowHttpForLocalDev: _allowHttpDev,
+    );
+    String? secErr;
+    if (err == null) {
+      secErr = await api.configureSecondaryBackendUrl(
+        _secondaryUrlCtrl.text,
+        allowHttpForLocalDev: _allowSecondaryHttp,
+      );
+    }
     if (mounted) {
       setState(() {
         _busy = false;
-        _feedback = err ?? 'Backend URL saved and checked.';
+        _feedback = err ??
+            secErr ??
+            (api.backendReachable
+                ? 'Backend saved and reachable (${api.usingSecondary ? "Secondary/Local" : "Primary"}). '
+                : 'Backend saved, but currently unreachable.');
       });
     }
   }
@@ -86,6 +102,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void dispose() {
     _urlCtrl.dispose();
+    _secondaryUrlCtrl.dispose();
     super.dispose();
   }
 
@@ -232,9 +249,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             Card(
               child: ListTile(
                 leading: const Icon(Icons.group),
-                title: const Text('Caregivers & @NavicaneCareBot'),
+                title: const Text('Emergency Contacts & Telegram'),
                 subtitle: const Text(
-                  'Invite caregivers, link Telegram alerts, and manage access',
+                  'Connect @NavicaneCareBot, invite caregivers, and send test alerts',
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () {
@@ -294,7 +311,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       controller: _urlCtrl,
                       keyboardType: TextInputType.url,
                       decoration: const InputDecoration(
-                        labelText: 'Backend Base URL',
+                        labelText: 'Primary Backend URL (Production HTTPS)',
                         hintText: 'https://navicane.example.com',
                         border: OutlineInputBorder(),
                       ),
@@ -306,16 +323,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onChanged: (v) =>
                           setState(() => _allowHttpDev = v ?? false),
                       title: const Text(
-                        'Allow HTTP for local Wi-Fi testing only',
+                        'Allow HTTP on Primary for local Wi-Fi testing',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _secondaryUrlCtrl,
+                      keyboardType: TextInputType.url,
+                      decoration: const InputDecoration(
+                        labelText: 'Secondary / Local Wi-Fi Backend (Optional)',
+                        hintText: 'http://192.168.1.10:8000',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: _allowSecondaryHttp,
+                      onChanged: (v) =>
+                          setState(() => _allowSecondaryHttp = v ?? true),
+                      title: const Text(
+                        'Allow HTTP on Secondary (local Wi-Fi laptop)',
                       ),
                       subtitle: const Text(
-                        'Local laptop backend is reachable only while on the same Wi-Fi and running.',
+                        'Used automatically if primary is unreachable.',
                       ),
                     ),
                     ElevatedButton.icon(
                       onPressed: _busy ? null : _saveBackendUrl,
                       icon: const Icon(Icons.cloud_done),
-                      label: const Text('Save & Test Connection'),
+                      label: const Text('Save & Test Backends'),
                     ),
                   ],
                 ),
