@@ -15,6 +15,7 @@ from app.db.models import (
     CaregiverInvitation,
     CaregiverRelationship,
     Device,
+    EmergencyProfile,
     LocationRecord,
     NotificationDelivery,
     RefreshToken,
@@ -39,6 +40,10 @@ from app.api.v1.schemas import (
     DeviceEventOut,
     DeviceOut,
     DevicePairIn,
+    DeviceProvisionIn,
+    DeviceProvisionOut,
+    EmergencyProfileIn,
+    EmergencyProfileOut,
     LocationIn,
     LocationOut,
     LoginIn,
@@ -345,6 +350,107 @@ def logout(payload: RefreshIn, current_user: User = Depends(get_current_user), d
     return {"ok": True}
 
 
+@router.post("/auth/device-provision", response_model=DeviceProvisionOut, status_code=status.HTTP_201_CREATED, tags=["auth"])
+def device_provision(payload: DeviceProvisionIn, request: Request, db: Session = Depends(get_db)):
+    """Provision a passwordless mobile/cane device identity with per-device secret verification."""
+    client_ip = request.client.host if request.client else "unknown"
+    if not auth_rate_limiter.allow(f"provision:{client_ip}"):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many device provisioning attempts.")
+
+    ident = payload.device_identifier.strip()
+    existing = db.query(Device).filter(Device.device_identifier == ident).first()
+    settings = get_settings()
+
+    if existing:
+        if existing.pairing_status != "paired":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Device has been revoked. Provision a new device.")
+        if not existing.device_secret_hash or not payload.device_secret:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Valid device secret is required to restore this device.")
+        provided_hash = hashlib.sha256(payload.device_secret.encode("utf-8")).hexdigest()
+        if not hmac.compare_digest(existing.device_secret_hash, provided_hash):
+            record_audit_event(
+                db,
+                actor_user_id=existing.owner_user_id,
+                entity_type="device",
+                entity_id=existing.id,
+                action="DEVICE_PROVISION_DENIED",
+            )
+            db.commit()
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid device secret.")
+        user = db.get(User, existing.owner_user_id)
+        if not user or user.account_status != "active":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not active.")
+        existing.last_seen_at = datetime.now(timezone.utc)
+        refresh_raw = _issue_refresh_token(db, user.id)
+        record_audit_event(db, actor_user_id=user.id, entity_type="device", entity_id=existing.id, action="DEVICE_SESSION_RESTORED")
+        db.commit()
+        db.refresh(existing)
+        token = create_access_token(
+            subject=user.id,
+            email=user.email,
+            role=user.role,
+            secret_key=settings.auth_secret_key,
+            expires_minutes=settings.access_token_expire_minutes,
+        )
+        return DeviceProvisionOut(
+            token=token,
+            refresh_token=refresh_raw,
+            user=UserOut.model_validate(user),
+            device=DeviceOut.model_validate(existing),
+            device_secret=None,
+        )
+
+    device_secret = secrets.token_urlsafe(32)
+    secret_hash = hashlib.sha256(device_secret.encode("utf-8")).hexdigest()
+    suffix = secrets.token_hex(6)
+    user = User(
+        email=f"device-{suffix}@device.navicane.local",
+        password_hash=hash_password(secrets.token_urlsafe(32)),
+        role="user",
+        full_name=payload.full_name.strip() or "NAVICANE User",
+    )
+    db.add(user)
+    db.flush()
+
+    device = Device(
+        owner_user_id=user.id,
+        device_identifier=ident,
+        label=payload.label.strip() or "My NAVICANE",
+        pairing_status="paired",
+        device_secret_hash=secret_hash,
+        last_seen_at=datetime.now(timezone.utc),
+    )
+    db.add(device)
+    db.flush()
+    refresh_raw = _issue_refresh_token(db, user.id)
+    record_audit_event(
+        db,
+        actor_user_id=user.id,
+        entity_type="device",
+        entity_id=device.id,
+        action="DEVICE_PROVISIONED",
+        metadata={"device_identifier": ident},
+    )
+    db.commit()
+    db.refresh(user)
+    db.refresh(device)
+
+    token = create_access_token(
+        subject=user.id,
+        email=user.email,
+        role=user.role,
+        secret_key=settings.auth_secret_key,
+        expires_minutes=settings.access_token_expire_minutes,
+    )
+    return DeviceProvisionOut(
+        token=token,
+        refresh_token=refresh_raw,
+        user=UserOut.model_validate(user),
+        device=DeviceOut.model_validate(device),
+        device_secret=device_secret,
+    )
+
+
 @router.get("/me", response_model=UserOut, tags=["users"])
 def get_me(current_user: User = Depends(get_current_user)):
     return UserOut.model_validate(current_user)
@@ -401,6 +507,40 @@ def get_device(device_id: str, current_user: User = Depends(get_current_user), d
         )
         db.commit()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
+    return DeviceOut.model_validate(device)
+
+
+@router.post("/devices/{device_id}/revoke", response_model=DeviceOut, tags=["devices"])
+def revoke_device(device_id: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    device = db.get(Device, device_id)
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found.")
+    if device.owner_user_id != current_user.id:
+        record_audit_event(
+            db,
+            actor_user_id=current_user.id,
+            entity_type="device",
+            entity_id=device_id,
+            action="AUTHZ_DENIED",
+            metadata={"endpoint": "POST /api/v1/devices/{device_id}/revoke"},
+        )
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
+
+    device.pairing_status = "revoked"
+    now = datetime.now(timezone.utc)
+    db.query(RefreshToken).filter(RefreshToken.user_id == current_user.id, RefreshToken.revoked_at.is_(None)).update(
+        {"revoked_at": now}, synchronize_session=False
+    )
+    record_audit_event(
+        db,
+        actor_user_id=current_user.id,
+        entity_type="device",
+        entity_id=device.id,
+        action="DEVICE_REVOKED",
+    )
+    db.commit()
+    db.refresh(device)
     return DeviceOut.model_validate(device)
 
 
@@ -1098,3 +1238,81 @@ def list_audit_events(current_user: User = Depends(get_current_user), db: Sessio
             for e in rows
         ]
     }
+
+
+@router.get("/profile/emergency", response_model=EmergencyProfileOut, tags=["profile"])
+def get_emergency_profile(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    profile = db.query(EmergencyProfile).filter(EmergencyProfile.user_id == current_user.id).first()
+    if not profile:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Emergency profile not configured.")
+    return EmergencyProfileOut.model_validate(profile)
+
+
+@router.put("/profile/emergency", response_model=EmergencyProfileOut, tags=["profile"])
+def upsert_emergency_profile(
+    payload: EmergencyProfileIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    profile = db.query(EmergencyProfile).filter(EmergencyProfile.user_id == current_user.id).first()
+    if not profile:
+        profile = EmergencyProfile(
+            user_id=current_user.id,
+            full_name=payload.full_name,
+            blood_group=payload.blood_group,
+            primary_contact_name=payload.primary_contact_name,
+            primary_contact_phone=payload.primary_contact_phone,
+            secondary_contact_name=payload.secondary_contact_name.strip() if payload.secondary_contact_name else None,
+            secondary_contact_phone=payload.secondary_contact_phone,
+            medical_notes=payload.medical_notes.strip() if payload.medical_notes else None,
+            caregiver_notes=payload.caregiver_notes.strip() if payload.caregiver_notes else None,
+        )
+        db.add(profile)
+    else:
+        profile.full_name = payload.full_name
+        profile.blood_group = payload.blood_group
+        profile.primary_contact_name = payload.primary_contact_name
+        profile.primary_contact_phone = payload.primary_contact_phone
+        profile.secondary_contact_name = payload.secondary_contact_name.strip() if payload.secondary_contact_name else None
+        profile.secondary_contact_phone = payload.secondary_contact_phone
+        profile.medical_notes = payload.medical_notes.strip() if payload.medical_notes else None
+        profile.caregiver_notes = payload.caregiver_notes.strip() if payload.caregiver_notes else None
+
+    current_user.full_name = payload.full_name
+    db.flush()
+    record_audit_event(
+        db,
+        actor_user_id=current_user.id,
+        entity_type="emergency_profile",
+        entity_id=profile.id,
+        action="EMERGENCY_PROFILE_UPDATED",
+    )
+    db.commit()
+    db.refresh(profile)
+    return EmergencyProfileOut.model_validate(profile)
+
+
+@router.get("/sos/{session_id}/emergency-profile", response_model=EmergencyProfileOut, tags=["sos"])
+def get_sos_emergency_profile(
+    session_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    session = db.get(SOSSession, session_id)
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="SOS session not found.")
+    if not is_authorized_for_user(db, target_user_id=session.user_id, actor_user_id=current_user.id):
+        record_audit_event(
+            db,
+            actor_user_id=current_user.id,
+            entity_type="sos_session",
+            entity_id=session_id,
+            action="AUTHZ_DENIED",
+            metadata={"endpoint": "GET /api/v1/sos/{session_id}/emergency-profile"},
+        )
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
+    profile = db.query(EmergencyProfile).filter(EmergencyProfile.user_id == session.user_id).first()
+    if not profile:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Emergency profile not configured.")
+    return EmergencyProfileOut.model_validate(profile)

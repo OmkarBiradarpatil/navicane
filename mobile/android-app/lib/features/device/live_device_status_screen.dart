@@ -15,6 +15,7 @@ class LiveDeviceStatusScreen extends StatelessWidget {
     final telemetry = ble.latestTelemetry;
     final status = ble.latestDeviceStatus;
     final env = ble.latestEnvironment;
+    final alert = ble.latestAlertEvent;
 
     return Scaffold(
       appBar: AppBar(
@@ -75,8 +76,12 @@ class LiveDeviceStatusScreen extends StatelessWidget {
                       ),
                       if (status.mpuAvailable != null)
                         Text(
-                          'IMU / Fall Sensor: ${status.mpuAvailable! ? "Active" : "Unavailable"}'
+                          'IMU / Fall Sensor: ${status.mpuAvailable! ? "Active" : "BLOCKED (No IMU detected)"}'
                           '${status.tiltDegrees != null ? " • Tilt: ${status.tiltDegrees!.toStringAsFixed(1)}°" : ""}',
+                        )
+                      else
+                        const Text(
+                          'IMU / Fall Sensor: BLOCKED (No IMU status reported by cane)',
                         ),
                       Text('Sequence: #${status.seq}'),
                     ],
@@ -84,6 +89,21 @@ class LiveDeviceStatusScreen extends StatelessWidget {
                 ),
               ),
             ),
+            if (alert != null) ...[
+              const SizedBox(height: 12),
+              Card(
+                color: alert.severity == 'CRITICAL'
+                    ? NavicaneColors.dangerSoft
+                    : NavicaneColors.warningSoft,
+                child: ListTile(
+                  leading: const Icon(Icons.sensors),
+                  title: Text('${alert.event} (${alert.direction})'),
+                  subtitle: Text(
+                    'Severity: ${alert.severity} · seq #${alert.seq}',
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             if (env != null)
               Padding(

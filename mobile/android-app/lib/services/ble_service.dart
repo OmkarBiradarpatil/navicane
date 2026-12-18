@@ -70,7 +70,11 @@ class BleService extends ChangeNotifier {
   EnvironmentStateFrame? _latestEnvironment;
   DeviceStatusFrame? _latestDeviceStatus;
   ButtonEventFrame? _latestButtonEvent;
+  AlertEventFrame? _latestAlertEvent;
+  AssistantEventFrame? _latestAssistantEvent;
   FallConfirmationFrame? _pendingFallConfirmation;
+  final List<String> _recentEvents = <String>[];
+  final Set<String> _seenAssistantIds = <String>{};
   String? _lastProtocolError;
   String? _lastEventSummary;
   DateTime? _lastTelemetryAtUtc;
@@ -84,6 +88,8 @@ class BleService extends ChangeNotifier {
 
   void Function(SosEventFrame event)? onValidatedSosEvent;
   void Function(FallConfirmationFrame event)? onFallConfirmationRequired;
+  void Function(AlertEventFrame event)? onAlertEvent;
+  void Function(AssistantEventFrame event)? onAssistantEvent;
   void Function(BleParseResult result)? onTelemetryForBackend;
 
   BleConnectionStatus get status => _status;
@@ -100,12 +106,19 @@ class BleService extends ChangeNotifier {
   EnvironmentStateFrame? get latestEnvironment => _latestEnvironment;
   DeviceStatusFrame? get latestDeviceStatus => _latestDeviceStatus;
   ButtonEventFrame? get latestButtonEvent => _latestButtonEvent;
+  AlertEventFrame? get latestAlertEvent => _latestAlertEvent;
+  AssistantEventFrame? get latestAssistantEvent => _latestAssistantEvent;
   FallConfirmationFrame? get pendingFallConfirmation =>
       _pendingFallConfirmation;
+  List<String> get recentEvents => List.unmodifiable(_recentEvents);
   String? get lastProtocolError => _lastProtocolError;
   String? get lastEventSummary => _lastEventSummary;
   DateTime? get lastTelemetryAtUtc => _lastTelemetryAtUtc;
-  bool get isConnected => _status == BleConnectionStatus.connected;
+  bool get hasImuFallDetector => _latestDeviceStatus?.mpuAvailable == true;
+  bool get isConnected =>
+      _status == BleConnectionStatus.connected ||
+      _status == BleConnectionStatus.notificationsSubscribed ||
+      _status == BleConnectionStatus.liveTelemetry;
 
   BleDiagnosticSnapshot get diagnostics => BleDiagnosticSnapshot(
         adapterStateLabel: _adapterStateLabel,
@@ -222,10 +235,12 @@ class BleService extends ChangeNotifier {
 
     if (_status == BleConnectionStatus.scanning) {
       _setStatus(
-        BleConnectionStatus.idle,
+        _discoveredDevices.isEmpty
+            ? BleConnectionStatus.idle
+            : BleConnectionStatus.discovered,
         _discoveredDevices.isEmpty
             ? 'No NAVICANE devices found nearby.'
-            : 'Found ${_discoveredDevices.length} BLE device(s).',
+            : 'Found ${_discoveredDevices.length} BLE device(s). Tap Connect.',
       );
     }
   }
@@ -347,8 +362,8 @@ class BleService extends ChangeNotifier {
       }
 
       _setStatus(
-        BleConnectionStatus.connected,
-        'Connected to $_connectedDeviceName (GATT v1 active).',
+        BleConnectionStatus.notificationsSubscribed,
+        'Notifications subscribed on $_connectedDeviceName. Waiting for live telemetry...',
       );
     } catch (e) {
       _gattDiscoveryState = GattDiscoveryState.failed;
@@ -382,23 +397,73 @@ class BleService extends ChangeNotifier {
 
     _lastEventSummary = '${parsed.type} (seq $seq)';
     _lastTelemetryAtUtc = DateTime.now().toUtc();
+    _recentEvents.insert(
+      0,
+      '${_lastTelemetryAtUtc!.toIso8601String()} · ${parsed.type} (seq $seq)',
+    );
+    if (_recentEvents.length > 30) {
+      _recentEvents.removeLast();
+    }
 
     switch (parsed.type) {
       case 'SENSOR_TELEMETRY':
         _latestTelemetry = parsed.telemetry;
+        if (_status != BleConnectionStatus.liveTelemetry) {
+          _status = BleConnectionStatus.liveTelemetry;
+          _statusMessage = 'Live telemetry active from $_connectedDeviceName.';
+        }
         onTelemetryForBackend?.call(parsed);
         break;
       case 'ENVIRONMENT_STATE':
         _latestEnvironment = parsed.environment;
+        if (_status != BleConnectionStatus.liveTelemetry) {
+          _status = BleConnectionStatus.liveTelemetry;
+          _statusMessage = 'Live telemetry active from $_connectedDeviceName.';
+        }
         onTelemetryForBackend?.call(parsed);
         break;
       case 'DEVICE_STATUS':
         _latestDeviceStatus = parsed.deviceStatus;
+        if (_status != BleConnectionStatus.liveTelemetry) {
+          _status = BleConnectionStatus.liveTelemetry;
+          _statusMessage = 'Live telemetry active from $_connectedDeviceName.';
+        }
         onTelemetryForBackend?.call(parsed);
         break;
       case 'BUTTON_EVENT':
         _latestButtonEvent = parsed.buttonEvent;
+        final btn = parsed.buttonEvent;
+        if (btn != null &&
+            (btn.eventName.toUpperCase().contains('ASSISTANT') ||
+                (btn.command ?? '').toUpperCase().contains('ASSISTANT'))) {
+          final id = btn.eventId ?? 'btn-${btn.seq}';
+          if (_seenAssistantIds.add(id)) {
+            final evt = AssistantEventFrame(
+              version: btn.version,
+              seq: btn.seq,
+              deviceTimestampMs: btn.deviceTimestampMs,
+              eventId: id,
+              action: btn.command ?? btn.eventName,
+            );
+            _latestAssistantEvent = evt;
+            onAssistantEvent?.call(evt);
+          }
+        }
         onTelemetryForBackend?.call(parsed);
+        break;
+      case 'ALERT_EVENT':
+        final alert = parsed.alertEvent;
+        if (alert != null) {
+          _latestAlertEvent = alert;
+          onAlertEvent?.call(alert);
+        }
+        break;
+      case 'ASSISTANT_EVENT':
+        final assist = parsed.assistantEvent;
+        if (assist != null && _seenAssistantIds.add(assist.eventId)) {
+          _latestAssistantEvent = assist;
+          onAssistantEvent?.call(assist);
+        }
         break;
       case 'FALL_CONFIRMATION_REQUIRED':
         _pendingFallConfirmation = parsed.fallConfirmation;
@@ -415,6 +480,26 @@ class BleService extends ChangeNotifier {
         break;
     }
     notifyListeners();
+  }
+
+  Future<bool> sendResetNormalCommand() async {
+    final char = _controlCharacteristic;
+    if (char == null || !isConnected) return false;
+    final bytes = BleTelemetryParser.encodeDeviceControlCommand(
+      command: 'RESET_NORMAL',
+      seq: _outgoingCommandSeq++,
+      tsMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    try {
+      await char.write(
+        bytes,
+        withoutResponse:
+            !char.properties.write && char.properties.writeWithoutResponse,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<bool> sendFallCommand(String command, {String? eventId}) async {

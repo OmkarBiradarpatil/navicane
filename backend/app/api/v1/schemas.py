@@ -194,3 +194,94 @@ class DeviceEventOut(BaseModel):
     seq: int
     duplicate: bool = False
     message: str
+
+
+class DeviceProvisionIn(BaseModel):
+    device_identifier: str = Field(min_length=4, max_length=128)
+    label: str = Field(default="My NAVICANE", min_length=1, max_length=120)
+    full_name: str = Field(default="NAVICANE User", min_length=1, max_length=160)
+    device_secret: str | None = Field(default=None, min_length=16, max_length=256)
+
+
+class DeviceProvisionOut(BaseModel):
+    token: str
+    refresh_token: str
+    user: UserOut
+    device: DeviceOut
+    device_secret: str | None = None
+
+
+_VALID_BLOOD_GROUPS = {"A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-", "Unknown"}
+
+
+def _validate_phone_number(value: str | None, *, required: bool) -> str | None:
+    if value is None:
+        if required:
+            raise ValueError("Mobile number is required.")
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        if required:
+            raise ValueError("Mobile number is required.")
+        return None
+    digits = [c for c in cleaned if c.isdigit()]
+    if len(digits) < 7 or len(digits) > 15:
+        raise ValueError("Mobile number must contain between 7 and 15 digits.")
+    allowed = set("0123456789+-() ")
+    if any(c not in allowed for c in cleaned):
+        raise ValueError("Mobile number contains invalid characters.")
+    return cleaned
+
+
+class EmergencyProfileIn(BaseModel):
+    full_name: str = Field(min_length=1, max_length=160)
+    blood_group: str = Field(min_length=1, max_length=16)
+    primary_contact_name: str = Field(min_length=1, max_length=160)
+    primary_contact_phone: str = Field(min_length=7, max_length=32)
+    secondary_contact_name: str | None = Field(default=None, max_length=160)
+    secondary_contact_phone: str | None = Field(default=None, max_length=32)
+    medical_notes: str | None = Field(default=None, max_length=1000)
+    caregiver_notes: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("full_name", "primary_contact_name")
+    @classmethod
+    def strip_required_text(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("Field cannot be blank.")
+        return s
+
+    @field_validator("blood_group")
+    @classmethod
+    def validate_blood_group(cls, v: str) -> str:
+        s = v.strip()
+        if s not in _VALID_BLOOD_GROUPS:
+            raise ValueError(f"Blood group must be one of: {', '.join(sorted(_VALID_BLOOD_GROUPS))}.")
+        return s
+
+    @field_validator("primary_contact_phone")
+    @classmethod
+    def validate_primary_phone(cls, v: str) -> str:
+        res = _validate_phone_number(v, required=True)
+        assert res is not None
+        return res
+
+    @field_validator("secondary_contact_phone")
+    @classmethod
+    def validate_secondary_phone(cls, v: str | None) -> str | None:
+        return _validate_phone_number(v, required=False)
+
+
+class EmergencyProfileOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    user_id: str
+    full_name: str
+    blood_group: str
+    primary_contact_name: str
+    primary_contact_phone: str
+    secondary_contact_name: str | None = None
+    secondary_contact_phone: str | None = None
+    medical_notes: str | None = None
+    caregiver_notes: str | None = None
+    updated_at: datetime

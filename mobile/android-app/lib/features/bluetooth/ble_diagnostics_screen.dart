@@ -75,8 +75,24 @@ class BleDiagnosticsScreen extends StatelessWidget {
                 ),
                 ('Status Message', diag.statusMessage ?? '—'),
                 ('Last Protocol Error', diag.lastProtocolError ?? 'None'),
+                (
+                  'Fall Detection (IMU)',
+                  ble.hasImuFallDetector
+                      ? 'ACTIVE (MPU6050)'
+                      : 'BLOCKED — No IMU detected on cane',
+                ),
               ],
             ),
+            if (ble.recentEvents.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _DiagRowCard(
+                title: 'Recent BLE Events',
+                rows: ble.recentEvents
+                    .take(10)
+                    .map((e) => ('Event', e))
+                    .toList(),
+              ),
+            ],
           ],
         ),
       ),

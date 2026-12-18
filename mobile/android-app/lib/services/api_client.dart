@@ -32,6 +32,7 @@ class NavicaneApiClient extends ChangeNotifier {
   static const _keyPairedDeviceIdent = 'navicane_paired_device_identifier';
   static const _keyToken = 'navicane_jwt_token';
   static const _keyRefreshToken = 'navicane_refresh_token';
+  static const _keyDeviceSecret = 'navicane_device_secret';
 
   final http.Client _http;
   final FlutterSecureStorage _secureStorage;
@@ -72,8 +73,11 @@ class NavicaneApiClient extends ChangeNotifier {
         _currentUser = await fetchMe();
         _backendReachable = true;
       } catch (_) {
-        _backendReachable = false;
+        final restored = await restoreProvisionedDevice();
+        _backendReachable = restored;
       }
+    } else if (isConfigured) {
+      await restoreProvisionedDevice();
     }
     notifyListeners();
   }
@@ -179,7 +183,119 @@ class NavicaneApiClient extends ChangeNotifier {
     await prefs.remove(_keyPairedDeviceIdent);
     await _secureStorage.delete(key: _keyToken);
     await _secureStorage.delete(key: _keyRefreshToken);
+    await _secureStorage.delete(key: _keyDeviceSecret);
     notifyListeners();
+  }
+
+  Future<DeviceProvisionOut> provisionDevice({
+    required String deviceIdentifier,
+    String label = 'My NAVICANE',
+    String fullName = 'NAVICANE User',
+    String? deviceSecret,
+  }) async {
+    final json = await _requestJson(
+      'POST',
+      '/api/v1/auth/device-provision',
+      body: {
+        'device_identifier': deviceIdentifier.trim(),
+        'label': label.trim().isEmpty ? 'My NAVICANE' : label.trim(),
+        'full_name': fullName.trim().isEmpty ? 'NAVICANE User' : fullName.trim(),
+        if (deviceSecret != null && deviceSecret.isNotEmpty)
+          'device_secret': deviceSecret,
+      },
+      requiresAuth: false,
+    );
+    final provisioned =
+        DeviceProvisionOut.fromJson(json as Map<String, dynamic>);
+    await _persistAuth(
+      AuthOut(
+        token: provisioned.token,
+        refreshToken: provisioned.refreshToken,
+        user: provisioned.user,
+      ),
+    );
+    _pairedDeviceId = provisioned.device.id;
+    _pairedDeviceIdentifier = provisioned.device.deviceIdentifier;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyPairedDeviceId, provisioned.device.id);
+    await prefs.setString(
+      _keyPairedDeviceIdent,
+      provisioned.device.deviceIdentifier,
+    );
+    if (provisioned.deviceSecret != null &&
+        provisioned.deviceSecret!.isNotEmpty) {
+      await _secureStorage.write(
+        key: _keyDeviceSecret,
+        value: provisioned.deviceSecret,
+      );
+    }
+    notifyListeners();
+    return provisioned;
+  }
+
+  Future<bool> restoreProvisionedDevice() async {
+    if (!isConfigured) return false;
+    final ident = _pairedDeviceIdentifier;
+    final secret = await _secureStorage.read(key: _keyDeviceSecret);
+    if (ident == null || ident.isEmpty || secret == null || secret.isEmpty) {
+      return false;
+    }
+    try {
+      await provisionDevice(
+        deviceIdentifier: ident,
+        deviceSecret: secret,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> revokeCurrentDevice() async {
+    if (_pairedDeviceId != null && _accessToken != null && isConfigured) {
+      try {
+        await _requestJson(
+          'POST',
+          '/api/v1/devices/$_pairedDeviceId/revoke',
+          body: {},
+        );
+      } catch (_) {
+        // Proceed with local credential wipe if device is already revoked or offline.
+      }
+    }
+    await logout();
+  }
+
+  Future<EmergencyProfile?> getEmergencyProfile() async {
+    try {
+      final json = await _requestJson('GET', '/api/v1/profile/emergency');
+      return EmergencyProfile.fromJson(json as Map<String, dynamic>);
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  Future<EmergencyProfile> saveEmergencyProfile(
+    EmergencyProfile profile,
+  ) async {
+    final json = await _requestJson(
+      'PUT',
+      '/api/v1/profile/emergency',
+      body: profile.toJson(),
+    );
+    final saved = EmergencyProfile.fromJson(json as Map<String, dynamic>);
+    if (_currentUser != null) {
+      _currentUser = UserOut(
+        id: _currentUser!.id,
+        email: _currentUser!.email,
+        role: _currentUser!.role,
+        fullName: saved.fullName,
+        accountStatus: _currentUser!.accountStatus,
+      );
+    }
+    notifyListeners();
+    return saved;
   }
 
   Future<UserOut> fetchMe() async {
@@ -252,6 +368,59 @@ class NavicaneApiClient extends ChangeNotifier {
       body: {'relationship_id': relationshipId},
     );
     return TelegramLinkOut.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<void> unlinkTelegram(String relationshipId) async {
+    await _requestJson(
+      'POST',
+      '/api/v1/telegram/unlink/$relationshipId',
+      body: {},
+    );
+  }
+
+  Future<void> revokeCaregiver(String relationshipId) async {
+    await _requestJson(
+      'POST',
+      '/api/v1/caregivers/$relationshipId/revoke',
+      body: {},
+    );
+  }
+
+  Future<Map<String, List<PendingInvitationItem>>>
+      listPendingInvitations() async {
+    final json =
+        await _requestJson('GET', '/api/v1/caregivers/invitations/pending')
+            as Map<String, dynamic>;
+    final sent = ((json['sent'] as List?) ?? [])
+        .map((e) => PendingInvitationItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final received = ((json['received'] as List?) ?? [])
+        .map((e) => PendingInvitationItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+    return {'sent': sent, 'received': received};
+  }
+
+  Future<void> acceptInvitation(String invitationId) async {
+    await _requestJson(
+      'POST',
+      '/api/v1/caregivers/invitations/$invitationId/accept',
+      body: {},
+    );
+  }
+
+  Future<void> revokeInvitation(String invitationId) async {
+    await _requestJson(
+      'POST',
+      '/api/v1/caregivers/invitations/$invitationId/revoke',
+      body: {},
+    );
+  }
+
+  Future<List<DeliveryOut>> listAllDeliveries({int limit = 50}) async {
+    final json = await _requestJson('GET', '/api/v1/deliveries?limit=$limit');
+    return (json as List)
+        .map((e) => DeliveryOut.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
   Future<SosCreateOut> createSos(SosCreateIn request) async {

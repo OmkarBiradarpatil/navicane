@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/navicane-android-app
+      - feature/android-parity
     paths:
       - "mobile/android-app/**"
       - ".github/workflows/android-release.yml"

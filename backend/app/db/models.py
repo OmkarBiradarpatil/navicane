@@ -52,6 +52,7 @@ class Device(Base):
     device_identifier: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
     label: Mapped[str] = mapped_column(String(120), nullable=False, default="Navicane Device")
     pairing_status: Mapped[str] = mapped_column(String(20), nullable=False, default="paired")
+    device_secret_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
     firmware_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
@@ -292,3 +293,22 @@ class AuditEvent(Base):
     __table_args__ = (
         Index("ix_audit_entity", "entity_type", "entity_id"),
     )
+
+
+class EmergencyProfile(Base):
+    __tablename__ = "emergency_profiles"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False, index=True
+    )
+    full_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    blood_group: Mapped[str] = mapped_column(String(16), nullable=False)
+    primary_contact_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    primary_contact_phone: Mapped[str] = mapped_column(String(32), nullable=False)
+    secondary_contact_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    secondary_contact_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    medical_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    caregiver_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)

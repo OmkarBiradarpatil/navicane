@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/navicane_theme.dart';
-import '../../models/api_models.dart';
 import '../../services/api_client.dart';
 import '../../services/sos_coordinator.dart';
+import '../../services/voice_manager.dart';
 import '../../shared/widgets/status_badge.dart';
+import '../caregivers/caregivers_screen.dart';
 import '../permissions/permissions_screen.dart';
+import 'emergency_profile_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.onDeviceRevoked});
+
+  final VoidCallback? onDeviceRevoked;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -17,16 +20,10 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final _urlCtrl = TextEditingController();
-  final _emailCtrl = TextEditingController();
-  final _passwordCtrl = TextEditingController();
-  final _nameCtrl = TextEditingController();
-  final _inviteEmailCtrl = TextEditingController();
 
   bool _allowHttpDev = false;
-  bool _isRegisterMode = false;
   bool _busy = false;
   String? _feedback;
-  List<CaregiverSummary> _caregivers = [];
 
   @override
   void initState() {
@@ -34,44 +31,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final api = context.read<NavicaneApiClient>();
     _urlCtrl.text = api.baseUrl;
     _allowHttpDev = api.allowHttpForLocalDev;
-    if (api.isAuthenticated) {
-      _loadCaregivers();
-    }
-  }
-
-  Future<void> _loadCaregivers() async {
-    try {
-      final list = await context.read<NavicaneApiClient>().listCaregivers();
-      if (mounted) {
-        setState(() => _caregivers = list);
-      }
-    } catch (_) {}
-  }
-
-  Future<void> _inviteCaregiver() async {
-    final email = _inviteEmailCtrl.text.trim();
-    if (email.isEmpty) {
-      setState(() => _feedback = 'Enter a caregiver email to invite.');
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _feedback = null;
-    });
-    try {
-      await context.read<NavicaneApiClient>().inviteCaregiver(email);
-      _inviteEmailCtrl.clear();
-      await _loadCaregivers();
-      if (mounted) {
-        setState(() => _feedback = 'Caregiver invitation sent.');
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _feedback = 'Caregiver invite failed: $e');
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
   Future<void> _saveBackendUrl() async {
@@ -91,48 +50,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _submitAuth() async {
-    setState(() {
-      _busy = true;
-      _feedback = null;
-    });
-    final api = context.read<NavicaneApiClient>();
-    final sos = context.read<SosCoordinator>();
-    try {
-      if (_isRegisterMode) {
-        await api.register(
-          email: _emailCtrl.text,
-          password: _passwordCtrl.text,
-          fullName: _nameCtrl.text,
-        );
-      } else {
-        await api.login(
-          email: _emailCtrl.text,
-          password: _passwordCtrl.text,
-        );
-      }
-      _passwordCtrl.clear();
-      await _loadCaregivers();
-      await sos.initialize(isAuthenticated: true);
-      if (mounted) {
-        setState(() => _feedback = 'Signed in successfully.');
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _feedback = 'Authentication failed: $e');
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+  Future<void> _revokeDevice() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Revoke & Reset Device?'),
+        content: const Text(
+          'This revokes the current device token on the backend and clears local credentials so you can provision a new device.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: NavicaneColors.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Revoke Device'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _busy = true);
+    await context.read<NavicaneApiClient>().revokeCurrentDevice();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    widget.onDeviceRevoked?.call();
   }
 
   @override
   void dispose() {
     _urlCtrl.dispose();
-    _emailCtrl.dispose();
-    _passwordCtrl.dispose();
-    _nameCtrl.dispose();
-    _inviteEmailCtrl.dispose();
     super.dispose();
   }
 
@@ -140,14 +93,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final api = context.watch<NavicaneApiClient>();
     final sos = context.watch<SosCoordinator>();
+    final voice = context.watch<VoiceManager>();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings & Backend')),
+      appBar: AppBar(title: const Text('Settings')),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            // Backend configuration
+            if (_feedback != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Card(
+                  color: NavicaneColors.infoSoft,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(
+                      _feedback!,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              ),
+
+            // Voice Guidance Language (English, Hindi, Kannada)
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -158,16 +127,162 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       children: [
                         const Expanded(
                           child: Text(
-                            'NAVICANE Backend Server',
+                            'Voice Output Language',
                             style: TextStyle(
                               fontSize: 16,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
                         StatusBadge(
-                          label: api.backendReachable ? 'ONLINE' : 'UNREACHABLE',
+                          label: voice.language.displayName.toUpperCase(),
+                          tone: BadgeTone.info,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Controls spoken voice announcements only. App text stays in English.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: NavicaneColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<VoiceLanguage>(
+                      value: voice.language,
+                      decoration: const InputDecoration(
+                        labelText: 'Spoken Voice Language',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: VoiceLanguage.values
+                          .map(
+                            (lang) => DropdownMenuItem(
+                              value: lang,
+                              child: Text(lang.displayName),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (lang) {
+                        if (lang != null) {
+                          voice.setLanguage(lang);
+                        }
+                      },
+                    ),
+                    if (voice.missingPackWarning != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: NavicaneColors.warningSoft,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          voice.missingPackWarning!,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: voice.announceSample,
+                      icon: const Icon(Icons.volume_up),
+                      label: Text('Test ${voice.language.displayName} Voice'),
+                    ),
+                    const Divider(height: 24),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Speak Emergency Details During SOS'),
+                      subtitle: const Text(
+                        'Reads blood group, primary/secondary contacts, and location status aloud when SOS activates.',
+                      ),
+                      value: voice.speakEmergencyDetails,
+                      onChanged: voice.setSpeakEmergencyDetails,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // Emergency Profile
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.medical_information),
+                title: const Text('Emergency Profile'),
+                subtitle: const Text(
+                  'Full name, blood group, primary & secondary contacts, medical notes',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const EmergencyProfileScreen(),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // Caregivers & Telegram
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.group),
+                title: const Text('Caregivers & @NavicaneCareBot'),
+                subtitle: const Text(
+                  'Invite caregivers, link Telegram alerts, and manage access',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const CaregiversScreen(),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // Location sharing consent
+            Card(
+              child: SwitchListTile(
+                title: const Text('Emergency Location Sharing Consent'),
+                subtitle: const Text(
+                  'Allow fresh foreground GPS attachment and 10-minute updates during active SOS.',
+                ),
+                value: sos.sharingConsent,
+                onChanged: sos.setSharingConsent,
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // Backend URL configuration
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Backend Server',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        StatusBadge(
+                          label: api.backendReachable
+                              ? 'CONNECTED'
+                              : 'UNREACHABLE',
                           tone: api.backendReachable
                               ? BadgeTone.success
                               : BadgeTone.warning,
@@ -179,241 +294,103 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       controller: _urlCtrl,
                       keyboardType: TextInputType.url,
                       decoration: const InputDecoration(
-                        labelText: 'Backend HTTPS Base URL',
-                        hintText: 'https://api.your-navicane-host.com',
+                        labelText: 'Backend Base URL',
+                        hintText: 'https://navicane.example.com',
+                        border: OutlineInputBorder(),
                       ),
                     ),
+                    const SizedBox(height: 8),
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
                       value: _allowHttpDev,
-                      onChanged: (v) => setState(() => _allowHttpDev = v ?? false),
+                      onChanged: (v) =>
+                          setState(() => _allowHttpDev = v ?? false),
                       title: const Text(
-                        'Allow HTTP for local development testing only',
-                        style: TextStyle(fontSize: 13),
+                        'Allow HTTP for local Wi-Fi testing only',
+                      ),
+                      subtitle: const Text(
+                        'Local laptop backend is reachable only while on the same Wi-Fi and running.',
                       ),
                     ),
-                    ElevatedButton(
+                    ElevatedButton.icon(
                       onPressed: _busy ? null : _saveBackendUrl,
-                      child: const Text('Save & Test Connection'),
+                      icon: const Icon(Icons.cloud_done),
+                      label: const Text('Save & Test Connection'),
                     ),
                   ],
                 ),
               ),
             ),
+            const SizedBox(height: 12),
 
-            const SizedBox(height: 14),
-
-            // Authentication
+            // Provisioned Device Identity & Revoke
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: api.isAuthenticated
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Signed-In Account',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Device Identity',
                             style: TextStyle(
                               fontSize: 16,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w800,
                             ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text('Email: ${api.currentUser!.email}'),
-                          Text('Role: ${api.currentUser!.role}'),
-                          const SizedBox(height: 12),
-                          OutlinedButton.icon(
-                            onPressed: api.logout,
-                            icon: const Icon(Icons.logout),
-                            label: const Text('Sign Out'),
-                          ),
-                        ],
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _isRegisterMode ? 'Create Account' : 'Sign In',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          if (_isRegisterMode) ...[
-                            TextField(
-                              controller: _nameCtrl,
-                              decoration:
-                                  const InputDecoration(labelText: 'Full Name'),
-                            ),
-                            const SizedBox(height: 10),
-                          ],
-                          TextField(
-                            controller: _emailCtrl,
-                            keyboardType: TextInputType.emailAddress,
-                            decoration: const InputDecoration(labelText: 'Email'),
-                          ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: _passwordCtrl,
-                            obscureText: true,
-                            decoration:
-                                const InputDecoration(labelText: 'Password'),
-                          ),
-                          const SizedBox(height: 12),
-                          ElevatedButton(
-                            onPressed:
-                                _busy || !api.isConfigured ? null : _submitAuth,
-                            child: Text(_isRegisterMode ? 'Register' : 'Sign In'),
-                          ),
-                          TextButton(
-                            onPressed: () => setState(
-                                () => _isRegisterMode = !_isRegisterMode),
-                            child: Text(
-                              _isRegisterMode
-                                  ? 'Already have an account? Sign In'
-                                  : 'Need an account? Register',
-                            ),
-                          ),
-                        ],
-                      ),
-              ),
-            ),
-
-            if (_feedback != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                _feedback!,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: NavicaneColors.primary,
-                ),
-              ),
-            ],
-
-            const SizedBox(height: 14),
-
-            // Caregivers & Telegram status
-            if (api.isAuthenticated)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Expanded(
-                            child: Text(
-                              'Caregivers & Telegram',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: _loadCaregivers,
-                            icon: const Icon(Icons.refresh),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _inviteEmailCtrl,
-                        keyboardType: TextInputType.emailAddress,
-                        decoration: const InputDecoration(
-                          labelText: 'Caregiver Email',
-                          hintText: 'caregiver@example.com',
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        onPressed: _busy ? null : _inviteCaregiver,
-                        icon: const Icon(Icons.person_add_alt_1_outlined),
-                        label: const Text('Invite Caregiver'),
-                      ),
-                      const Divider(height: 24),
-                      if (_caregivers.isEmpty)
-                        const Text(
-                          'No active caregivers linked yet.',
-                          style: TextStyle(color: NavicaneColors.inkSecondary),
-                        )
-                      else
-                        ..._caregivers.map(
-                          (cg) => ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(
-                                cg.fullName.isNotEmpty ? cg.fullName : cg.email),
-                            subtitle: Text('Telegram: ${cg.telegramStatus}'),
-                            trailing: cg.telegramStatus != 'LINKED'
-                                ? TextButton(
-                                    onPressed: () async {
-                                      final link = await api
-                                          .createTelegramLink(cg.linkId);
-                                      if (link.deepLink != null) {
-                                        await launchUrl(
-                                          Uri.parse(link.deepLink!),
-                                          mode: LaunchMode.externalApplication,
-                                        );
-                                      }
-                                    },
-                                    child: const Text('Link Bot'),
-                                  )
-                                : const StatusBadge(
-                                    label: 'LINKED',
-                                    tone: BadgeTone.success,
-                                  ),
                           ),
                         ),
-                    ],
-                  ),
-                ),
-              ),
-
-            const SizedBox(height: 14),
-
-            // Location sharing consent & permissions
-            Card(
-              child: Column(
-                children: [
-                  SwitchListTile(
-                    value: sos.sharingConsentGranted,
-                    onChanged: sos.setSharingConsent,
-                    title: const Text('Emergency Location Sharing Consent'),
-                    subtitle: const Text(
-                      'Allows 10-minute foreground GPS updates during active SOS.',
+                        StatusBadge(
+                          label: api.isAuthenticated
+                              ? 'PROVISIONED'
+                              : 'NOT SETUP',
+                          tone: api.isAuthenticated
+                              ? BadgeTone.success
+                              : BadgeTone.warning,
+                        ),
+                      ],
                     ),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.security),
-                    title: const Text('Android Permissions'),
-                    subtitle: const Text('Bluetooth & Foreground Location'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const PermissionsScreen(),
-                        ),
-                      );
-                    },
-                  ),
-                ],
+                    const SizedBox(height: 6),
+                    Text(
+                      'Device ID: ${api.pairedDeviceIdentifier ?? 'Not provisioned'}',
+                    ),
+                    if (api.currentUser != null)
+                      Text('Owner: ${api.currentUser!.fullName}'),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _revokeDevice,
+                      icon: const Icon(
+                        Icons.phonelink_erase,
+                        color: NavicaneColors.danger,
+                      ),
+                      label: const Text(
+                        'Revoke & Reset Device',
+                        style: TextStyle(color: NavicaneColors.danger),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
+            const SizedBox(height: 12),
 
-            const SizedBox(height: 14),
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(14),
-                child: Text(
-                  'Operating Mode Notice: NAVICANE runs in foreground-only mode. Bluetooth cane monitoring and 10-minute GPS sharing pause if the app is closed or terminated.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: NavicaneColors.inkSecondary,
-                  ),
+            // Permissions shortcut
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.security),
+                title: const Text('Bluetooth & Location Permissions'),
+                subtitle: const Text(
+                  'Review runtime BLE, foreground GPS, and notification permissions',
                 ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const PermissionsScreen(isModal: true),
+                    ),
+                  );
+                },
               ),
             ),
           ],

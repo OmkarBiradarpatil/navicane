@@ -125,6 +125,10 @@ class BleTelemetryParser {
         return _parseButtonEvent(decoded, seq, tsInt);
       case 'FALL_CONFIRMATION_REQUIRED':
         return _parseFallConfirmation(decoded, seq, tsInt);
+      case 'ALERT_EVENT':
+        return _parseAlertEvent(decoded, seq, tsInt);
+      case 'ASSISTANT_EVENT':
+        return _parseAssistantEvent(decoded, seq, tsInt);
       default:
         return BleParseResult.success(
           type: type,
@@ -302,6 +306,59 @@ class BleTelemetryParser {
         deviceTimestampMs: ts,
         eventId: eventId,
         timeoutSeconds: timeoutSec,
+      ),
+    );
+  }
+
+  static BleParseResult _parseAlertEvent(
+    Map<String, dynamic> json,
+    int seq,
+    int ts,
+  ) {
+    final eventId = (json['eventId'] as String?) ??
+        (json['event_id'] as String?) ??
+        'alert-$seq-$ts';
+    return BleParseResult.success(
+      type: 'ALERT_EVENT',
+      seq: seq,
+      deviceTimestampMs: ts,
+      rawPayload: json,
+      alertEvent: AlertEventFrame(
+        version: AppConfig.bleProtocolVersion,
+        seq: seq,
+        deviceTimestampMs: ts,
+        eventId: eventId,
+        event: (json['event'] as String?) ?? 'UNKNOWN',
+        direction: (json['dir'] as String?) ?? 'NONE',
+        severity: (json['sev'] as String?) ?? 'INFO',
+        valid: (json['valid'] as bool?) ?? true,
+        confidence: (json['conf'] as num?)?.toInt(),
+      ),
+    );
+  }
+
+  static BleParseResult _parseAssistantEvent(
+    Map<String, dynamic> json,
+    int seq,
+    int ts,
+  ) {
+    final eventId = (json['eventId'] as String?) ??
+        (json['event_id'] as String?) ??
+        'assist-$seq-$ts';
+    final action = (json['action'] as String?) ??
+        (json['event'] as String?) ??
+        'VOICE_ASSISTANT';
+    return BleParseResult.success(
+      type: 'ASSISTANT_EVENT',
+      seq: seq,
+      deviceTimestampMs: ts,
+      rawPayload: json,
+      assistantEvent: AssistantEventFrame(
+        version: AppConfig.bleProtocolVersion,
+        seq: seq,
+        deviceTimestampMs: ts,
+        eventId: eventId,
+        action: action,
       ),
     );
   }
