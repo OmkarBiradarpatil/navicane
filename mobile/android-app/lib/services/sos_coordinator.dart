@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../core/config/app_config.dart';
 import '../models/api_models.dart';
 import '../models/ble_models.dart';
@@ -75,6 +75,33 @@ class PendingSosSubmission {
       );
 }
 
+/// Storage abstraction for unconfirmed emergency events.
+abstract interface class PendingSosStore {
+  Future<String?> read();
+  Future<void> write(String value);
+  Future<void> clear();
+}
+
+/// Stores queued SOS payloads (including GPS coordinates) using platform-backed
+/// encrypted storage rather than plaintext preferences.
+class SecurePendingSosStore implements PendingSosStore {
+  const SecurePendingSosStore({
+    FlutterSecureStorage storage = const FlutterSecureStorage(),
+  }) : _storage = storage;
+
+  static const key = 'navicane_pending_offline_sos';
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<String?> read() => _storage.read(key: key);
+
+  @override
+  Future<void> write(String value) => _storage.write(key: key, value: value);
+
+  @override
+  Future<void> clear() => _storage.delete(key: key);
+}
+
 abstract class SosBackendGateway {
   Future<SosCreateOut> createSos(SosCreateIn request);
   Future<SosSessionOut> getSosSession(String sessionId);
@@ -120,13 +147,14 @@ class SosCoordinator extends ChangeNotifier {
   SosCoordinator({
     required SosBackendGateway gateway,
     required LocationService locationService,
+    PendingSosStore? pendingSosStore,
   })  : _gateway = gateway,
-        _locationService = locationService;
-
-  static const _keyPendingSos = 'navicane_pending_offline_sos';
+        _locationService = locationService,
+        _pendingSosStore = pendingSosStore ?? const SecurePendingSosStore();
 
   final SosBackendGateway _gateway;
   final LocationService _locationService;
+  final PendingSosStore _pendingSosStore;
 
   SosDeliveryPhase _phase = SosDeliveryPhase.idle;
   SosSessionOut? _activeSession;
@@ -158,8 +186,7 @@ class SosCoordinator extends ChangeNotifier {
 
   Future<void> initialize({required bool isAuthenticated}) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final rawPending = prefs.getString(_keyPendingSos);
+      final rawPending = await _pendingSosStore.read();
       if (rawPending != null && rawPending.isNotEmpty) {
         _pendingOfflineSos = PendingSosSubmission.fromJson(
           jsonDecode(rawPending) as Map<String, dynamic>,
@@ -191,11 +218,10 @@ class SosCoordinator extends ChangeNotifier {
 
   Future<void> _persistPendingSos(PendingSosSubmission? submission) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
       if (submission == null) {
-        await prefs.remove(_keyPendingSos);
+        await _pendingSosStore.clear();
       } else {
-        await prefs.setString(_keyPendingSos, jsonEncode(submission.toJson()));
+        await _pendingSosStore.write(jsonEncode(submission.toJson()));
       }
     } catch (_) {}
   }

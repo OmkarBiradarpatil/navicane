@@ -4,7 +4,6 @@ import 'package:navicane_android/models/api_models.dart';
 import 'package:navicane_android/services/api_client.dart';
 import 'package:navicane_android/services/location_service.dart';
 import 'package:navicane_android/services/sos_coordinator.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeLocProvider implements LocationPlatformProvider {
   bool gpsOn = true;
@@ -29,6 +28,23 @@ class _FakeLocProvider implements LocationPlatformProvider {
         speed: 0,
         speedAccuracy: 0,
       );
+}
+
+class _MemoryPendingSosStore implements PendingSosStore {
+  String? _value;
+
+  @override
+  Future<String?> read() async => _value;
+
+  @override
+  Future<void> write(String value) async {
+    _value = value;
+  }
+
+  @override
+  Future<void> clear() async {
+    _value = null;
+  }
 }
 
 class _FakeGateway implements SosBackendGateway {
@@ -97,15 +113,16 @@ class _FakeGateway implements SosBackendGateway {
 }
 
 void main() {
-  setUp(() {
-    SharedPreferences.setMockInitialValues({});
-  });
-
   group('SosCoordinator', () {
     test('submits SOS even when GPS is unavailable', () async {
       final loc = LocationService(provider: _FakeLocProvider()..gpsOn = false);
       final gw = _FakeGateway();
-      final coordinator = SosCoordinator(gateway: gw, locationService: loc);
+      final store = _MemoryPendingSosStore();
+      final coordinator = SosCoordinator(
+        gateway: gw,
+        locationService: loc,
+        pendingSosStore: store,
+      );
 
       await coordinator.triggerSos(triggerSource: 'android_app');
       expect(gw.createCalls, 1);
@@ -117,7 +134,12 @@ void main() {
     test('persists offline SOS with same idempotency key across restart', () async {
       final loc = LocationService(provider: _FakeLocProvider());
       final gw = _FakeGateway()..networkDown = true;
-      final coordinator = SosCoordinator(gateway: gw, locationService: loc);
+      final store = _MemoryPendingSosStore();
+      final coordinator = SosCoordinator(
+        gateway: gw,
+        locationService: loc,
+        pendingSosStore: store,
+      );
 
       await coordinator.triggerSos(
         triggerSource: 'PHYSICAL_SOS_BUTTON',
@@ -130,7 +152,11 @@ void main() {
 
       // Simulate app restart with a fresh SosCoordinator instance
       final gwRestored = _FakeGateway()..networkDown = false;
-      final restored = SosCoordinator(gateway: gwRestored, locationService: loc);
+      final restored = SosCoordinator(
+        gateway: gwRestored,
+        locationService: loc,
+        pendingSosStore: store,
+      );
       await restored.initialize(isAuthenticated: true);
       expect(restored.pendingOfflineSos?.idempotencyKey, 'ble-ev-1');
 
@@ -144,7 +170,12 @@ void main() {
     test('respects caregiver stop-sharing from backend', () async {
       final loc = LocationService(provider: _FakeLocProvider());
       final gw = _FakeGateway();
-      final coordinator = SosCoordinator(gateway: gw, locationService: loc);
+      final store = _MemoryPendingSosStore();
+      final coordinator = SosCoordinator(
+        gateway: gw,
+        locationService: loc,
+        pendingSosStore: store,
+      );
 
       await coordinator.triggerSos(triggerSource: 'android_app');
       expect(await coordinator.sendForegroundLocationUpdate(), isTrue);
