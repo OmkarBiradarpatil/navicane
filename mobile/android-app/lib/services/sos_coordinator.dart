@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../core/config/app_config.dart';
 import '../models/api_models.dart';
 import '../models/ble_models.dart';
@@ -156,6 +157,9 @@ class SosCoordinator extends ChangeNotifier {
   final LocationService _locationService;
   final PendingSosStore _pendingSosStore;
 
+  // Legacy plaintext key is retained only for a one-time upgrade migration.
+  static const _legacyPendingSosKey = 'navicane_pending_offline_sos';
+
   SosDeliveryPhase _phase = SosDeliveryPhase.idle;
   SosSessionOut? _activeSession;
   List<DeliveryOut> _deliveries = [];
@@ -186,11 +190,24 @@ class SosCoordinator extends ChangeNotifier {
 
   Future<void> initialize({required bool isAuthenticated}) async {
     try {
-      final rawPending = await _pendingSosStore.read();
+      final prefs = await SharedPreferences.getInstance();
+      var rawPending = await _pendingSosStore.read();
+
+      // Migrate an SOS left by an older app version. Write encrypted storage
+      // first, parse it successfully, and only then remove the plaintext copy.
+      if (rawPending == null || rawPending.isEmpty) {
+        final legacyPending = prefs.getString(_legacyPendingSosKey);
+        if (legacyPending != null && legacyPending.isNotEmpty) {
+          await _pendingSosStore.write(legacyPending);
+          rawPending = legacyPending;
+        }
+      }
+
       if (rawPending != null && rawPending.isNotEmpty) {
         _pendingOfflineSos = PendingSosSubmission.fromJson(
           jsonDecode(rawPending) as Map<String, dynamic>,
         );
+        await prefs.remove(_legacyPendingSosKey);
         _phase = SosDeliveryPhase.unconfirmedOfflineRetrying;
         _statusMessage =
             'Pending unconfirmed SOS restored from previous session. Tap Retry or wait for auto-retry.';
@@ -218,11 +235,14 @@ class SosCoordinator extends ChangeNotifier {
 
   Future<void> _persistPendingSos(PendingSosSubmission? submission) async {
     try {
+      final prefs = await SharedPreferences.getInstance();
       if (submission == null) {
         await _pendingSosStore.clear();
       } else {
+        // Persist securely before removing any legacy copy.
         await _pendingSosStore.write(jsonEncode(submission.toJson()));
       }
+      await prefs.remove(_legacyPendingSosKey);
     } catch (_) {}
   }
 

@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:navicane_android/models/api_models.dart';
 import 'package:navicane_android/services/api_client.dart';
 import 'package:navicane_android/services/location_service.dart';
 import 'package:navicane_android/services/sos_coordinator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeLocProvider implements LocationPlatformProvider {
   bool gpsOn = true;
@@ -113,7 +116,48 @@ class _FakeGateway implements SosBackendGateway {
 }
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   group('SosCoordinator', () {
+    test('migrates a legacy offline SOS into encrypted storage before deleting plaintext', () async {
+      final prefs = await SharedPreferences.getInstance();
+      final legacy = PendingSosSubmission(
+        idempotencyKey: 'legacy-sos-1',
+        triggerSource: 'android_app',
+        deviceId: 'device-1',
+        location: const LocationIn(
+          latitude: 12.9716,
+          longitude: 77.5946,
+          accuracyMeters: 8,
+          source: 'phone_gps',
+        ),
+        createdAtUtc: DateTime.utc(2026, 12, 18),
+        attemptCount: 1,
+      );
+      await prefs.setString(
+        'navicane_pending_offline_sos',
+        jsonEncode(legacy.toJson()),
+      );
+
+      final loc = LocationService(provider: _FakeLocProvider());
+      final store = _MemoryPendingSosStore();
+      final coordinator = SosCoordinator(
+        gateway: _FakeGateway(),
+        locationService: loc,
+        pendingSosStore: store,
+      );
+
+      await coordinator.initialize(isAuthenticated: false);
+
+      expect(coordinator.pendingOfflineSos?.idempotencyKey, 'legacy-sos-1');
+      expect(await store.read(), isNotNull);
+      expect(prefs.getString('navicane_pending_offline_sos'), isNull);
+      coordinator.dispose();
+    });
+
+
     test('submits SOS even when GPS is unavailable', () async {
       final loc = LocationService(provider: _FakeLocProvider()..gpsOn = false);
       final gw = _FakeGateway();
