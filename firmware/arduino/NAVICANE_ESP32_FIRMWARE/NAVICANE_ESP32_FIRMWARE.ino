@@ -44,8 +44,8 @@
 // ============================================================================
 // Set to 1 ONLY after Echo 5V protection & sensor wiring are physically verified.
 // When 0, sensors run in safe MockSensor mode (marked PROVISIONAL/UNVERIFIED).
-#define NAVICANE_USE_PHYSICAL_SENSORS 0
-#define NAVICANE_ENABLE_ACTUATORS     0
+#define NAVICANE_USE_PHYSICAL_SENSORS 1
+#define NAVICANE_ENABLE_ACTUATORS     1
 #define NAVICANE_ENABLE_MPU6050       1
 
 namespace navicane {
@@ -74,11 +74,11 @@ struct SensorHealth {
 };
 
 enum class ButtonId : uint8_t { SOS = 0, ASSISTANT = 1 };
-enum class ButtonEvent : uint8_t { NONE = 0, SHORT_PRESS, LONG_PRESS, RELEASED };
+enum class ButtonEvent : uint8_t { NONE = 0, PRESSED, SHORT_PRESS, LONG_PRESS, RELEASED };
 
 class IGpio {
 public:
-    enum class Mode : uint8_t { INPUT_PIN = 0, OUTPUT_PIN = 1 };
+    enum class Mode : uint8_t { INPUT_PIN = 0, OUTPUT_PIN = 1, INPUT_PULLUP_PIN = 2 };
     virtual ~IGpio() = default;
     virtual void setMode(uint8_t pin, Mode mode) = 0;
     virtual void write(uint8_t pin, bool high) = 0;
@@ -156,10 +156,10 @@ struct HardwareProfile {
 
     // Provisional Actuators & Buttons (Confirm before enabling NAVICANE_ENABLE_ACTUATORS)
     uint8_t buzzerPin    = 4;   // Candidate: GPIO 4 (output gated by NAVICANE_ENABLE_ACTUATORS)
-    uint8_t vibrationPin = 255; // MUST be assigned after driver/wiring verification
+    uint8_t vibrationPin = 17;  // GPIO 17 (free output pin, no pull-up needed; gated by NAVICANE_ENABLE_ACTUATORS)
     uint8_t statusLedPin = 2;   // Onboard ESP32 Dev Module LED
-    uint8_t sosBtnPin    = 255; // Unassigned until confirmed (candidate: GPIO 35 w/ ext pull-up)
-    uint8_t assistBtnPin = 255; // Unassigned until confirmed (candidate: GPIO 34 w/ ext pull-up)
+    uint8_t sosBtnPin    = 25;  // GPIO 25 (internal INPUT_PULLUP, active-low to GND, no external resistor needed)
+    uint8_t assistBtnPin = 16;  // GPIO 16 (internal INPUT_PULLUP, active-low to GND, no external resistor needed)
 
     // Provisional MPU6050 I2C Pins (3.3V VCC, Common GND, INT unconnected)
     uint8_t i2cSdaPin    = 21;
@@ -1093,7 +1093,9 @@ public:
         : gpio_(gpio), id_(id), pin_(pin), init_(false), stable_(false), rawLast_(false), lastChg_(0), pressStart_(0), firedLong_(false) {}
     bool init() override {
         if (!gpio_ || pin_ == 255) return false;
-        gpio_->setMode(pin_, IGpio::Mode::INPUT_PIN); init_ = true; return true;
+        gpio_->setMode(pin_, (pin_ >= 34) ? IGpio::Mode::INPUT_PIN : IGpio::Mode::INPUT_PULLUP_PIN);
+        init_ = true;
+        return true;
     }
     ButtonEvent poll(uint32_t nowMs) override {
         if (!init_ || !gpio_) return ButtonEvent::NONE;
@@ -1102,11 +1104,11 @@ public:
         if ((nowMs - lastChg_) >= 40) {
             if (rawPressed != stable_) {
                 stable_ = rawPressed;
-                if (stable_) { pressStart_ = nowMs; firedLong_ = false; }
+                if (stable_) { pressStart_ = nowMs; firedLong_ = false; return ButtonEvent::PRESSED; }
                 else return firedLong_ ? ButtonEvent::RELEASED : ButtonEvent::SHORT_PRESS;
             }
         }
-        if (stable_ && !firedLong_ && (nowMs - pressStart_) >= 1500) { firedLong_ = true; return ButtonEvent::LONG_PRESS; }
+        if (stable_ && !firedLong_ && (nowMs - pressStart_) >= 2500) { firedLong_ = true; return ButtonEvent::LONG_PRESS; }
         return ButtonEvent::NONE;
     }
     bool isPressed() const override { return stable_; }
@@ -1145,6 +1147,17 @@ public:
                          "{\"v\":%u,\"type\":\"ENVIRONMENT_STATE\",\"seq\":%lu,\"ts\":%lu,\"state\":\"%s\",\"q\":%u,\"lw\":\"%s\",\"rw\":\"%s\"}",
                          kBleProtocolVersion, static_cast<unsigned long>(dec.sequence), static_cast<unsigned long>(dec.timestampMs),
                          envName(dec.state), dec.qualityScore, wallName(dec.leftWall.state), wallName(dec.rightWall.state));
+        if (n < 0 || static_cast<size_t>(n) >= maxLen) return false;
+        if (outLen) *outLen = static_cast<size_t>(n);
+        return true;
+    }
+
+    static bool encodeButtonEvent(uint32_t seq, uint32_t ts, const char* eventName,
+                                  char* out, size_t maxLen, size_t* outLen) {
+        int n = snprintf(out, maxLen,
+                         "{\"v\":%u,\"type\":\"BUTTON_EVENT\",\"event\":\"%s\",\"seq\":%lu,\"ts\":%lu}",
+                         kBleProtocolVersion, eventName ? eventName : "ASSISTANT_PRESSED",
+                         static_cast<unsigned long>(seq), static_cast<unsigned long>(ts));
         if (n < 0 || static_cast<size_t>(n) >= maxLen) return false;
         if (outLen) *outLen = static_cast<size_t>(n);
         return true;
@@ -1404,6 +1417,16 @@ public:
         if (!init_ || !connected_) return false;
         char buf[kMaxBlePayloadBytes]; size_t len = 0;
         if (TelemetryEncoder::encodeFallConfirmationRequired(++seq_, nowMs, eventId, timeoutSec, buf, sizeof(buf), &len)) {
+            notifyChar(charBtn_, buf, len);
+            return true;
+        }
+        return false;
+    }
+
+    bool publishButtonEvent(const char* eventName, uint32_t nowMs) {
+        if (!init_ || !connected_) return false;
+        char buf[kMaxBlePayloadBytes]; size_t len = 0;
+        if (TelemetryEncoder::encodeButtonEvent(++seq_, nowMs, eventName, buf, sizeof(buf), &len)) {
             notifyChar(charBtn_, buf, len);
             return true;
         }
@@ -1702,7 +1725,7 @@ struct FallConfig {
     uint8_t recoveryConfirmSamples = 6;    // require sustained recovery/movement (300ms) before reset
     uint32_t suddenHoldMs        = 1500UL; // hold CHANGE_DETECTED state for 1.5s so app/user sees it
     uint32_t orientationVerifyMs = 1500UL; // confirm abnormal orientation persists
-    uint32_t inactivityDurationMs = 40000UL; // 40-second inactivity monitoring before voice prompt
+    uint32_t inactivityDurationMs = 120000UL; // 120-second inactivity monitoring before voice prompt
     uint32_t confirmationTimeoutMs = 20000UL; // 20-second app response countdown
 };
 
@@ -1958,12 +1981,12 @@ private:
 // ============================================================================
 // 8C. CENTRAL VIBRATION SCHEDULER & INDEPENDENT EVENT ALERT COORDINATOR
 // ============================================================================
-enum class VibPattern : uint8_t { NONE = 0, APPROACHING_SHORT, GROUND_DOUBLE_LONG, CRITICAL_SINGLE };
+enum class VibPattern : uint8_t { NONE = 0, APPROACHING_SHORT, WALL_DOUBLE, GROUND_DOUBLE_LONG, CRITICAL_RHYTHMIC };
 
 class VibrationScheduler {
 public:
     explicit VibrationScheduler(IGpio* gpio, uint8_t pin)
-        : gpio_(gpio), pin_(pin), active_(false), motorOn_(false),
+        : gpio_(gpio), pin_(pin), active_(false), motorOn_(false), criticalHold_(false),
           activePattern_(VibPattern::NONE), activePriority_(0),
           step_(0), totalSteps_(0), stepStartMs_(0) {}
 
@@ -1978,7 +2001,18 @@ public:
 #endif
     }
 
-    // Priority: 3 = Critical Front Obstacle, 2 = Ground Anomaly, 1 = Approaching Object
+    // Continuous rhythmic vibration while a too-close front object remains critical.
+    void setCriticalContinuous(bool active, uint32_t nowMs) {
+        if (active == criticalHold_) return;
+        criticalHold_ = active;
+        if (criticalHold_) {
+            request(VibPattern::CRITICAL_RHYTHMIC, 3, nowMs);
+        } else if (activePattern_ == VibPattern::CRITICAL_RHYTHMIC) {
+            stop();
+        }
+    }
+
+    // Priority: 3 = Too-Close Critical Object (rhythmic), 2 = Wall (x2) / Ground Anomaly (x2), 1 = Object (x1)
     void request(VibPattern pat, uint8_t priority, uint32_t nowMs) {
         if (pat == VibPattern::NONE) return;
         if (active_ && priority <= activePriority_) return;
@@ -1986,13 +2020,19 @@ public:
         activePriority_ = priority;
         step_ = 0;
         if (pat == VibPattern::APPROACHING_SHORT) {
-            durations_[0] = 120UL;
+            durations_[0] = 150UL;
             totalSteps_ = 1;
-        } else if (pat == VibPattern::CRITICAL_SINGLE) {
-            durations_[0] = 350UL;
-            totalSteps_ = 1;
+        } else if (pat == VibPattern::WALL_DOUBLE) {
+            durations_[0] = 200UL; // ON
+            durations_[1] = 140UL; // OFF gap
+            durations_[2] = 200UL; // ON
+            totalSteps_ = 3;
+        } else if (pat == VibPattern::CRITICAL_RHYTHMIC) {
+            durations_[0] = 250UL; // ON
+            durations_[1] = 200UL; // OFF
+            totalSteps_ = 2;
         } else {
-            // Two distinct longer pulses separated by a short gap
+            // Ground anomaly: two distinct longer pulses separated by a short gap
             durations_[0] = 280UL; // ON
             durations_[1] = 140UL; // OFF gap
             durations_[2] = 280UL; // ON
@@ -2009,6 +2049,11 @@ public:
         stepStartMs_ = nowMs;
         step_++;
         if (step_ >= totalSteps_) {
+            if (activePattern_ == VibPattern::CRITICAL_RHYTHMIC && criticalHold_) {
+                step_ = 0;
+                setMotor(true);
+                return;
+            }
             stop();
             return;
         }
@@ -2034,49 +2079,11 @@ private:
     }
     IGpio* gpio_;
     uint8_t pin_;
-    bool active_, motorOn_;
+    bool active_, motorOn_, criticalHold_;
     VibPattern activePattern_;
     uint8_t activePriority_, step_, totalSteps_;
     uint32_t stepStartMs_;
     uint32_t durations_[3] = {0, 0, 0};
-};
-
-enum class GroundScanPos : uint8_t { LEFT = 0, CENTRE = 1, RIGHT = 2 };
-
-struct GroundScanConfig {
-    float angleLeftDeg          = 75.0f;
-    float angleCentreDeg        = 90.0f;
-    float angleRightDeg         = 105.0f;
-    uint32_t servoSettleMs      = 220UL;
-    uint8_t calibSamplesPerPos  = 4;
-    uint8_t samplesPerScanStep  = 2;
-    float depressionThresholdM  = 0.15f; // +15 cm
-    float depressionClearM      = 0.10f; // +10 cm hysteresis
-    float raisedThresholdM      = 0.10f; // -10 cm
-    float raisedClearM          = 0.06f; // -6 cm hysteresis
-    uint8_t confirmSamples      = 3;
-    uint8_t normalResetSamples  = 3;
-};
-
-struct GroundPosStatus {
-    bool calibrated;
-    float baselineM;
-    float currentM;
-    float changeM;
-    GroundState state;
-    uint8_t calibCount;
-    uint8_t depCnt;
-    uint8_t raiseCnt;
-    uint8_t normCnt;
-};
-
-struct GroundScanSnapshot {
-    bool allCalibrated;
-    GroundScanPos activePos;
-    float activeAngleDeg;
-    bool settling;
-    GroundPosStatus positions[3]; // 0=LEFT, 1=CENTRE, 2=RIGHT
-    uint32_t timestampMs;
 };
 
 class IntelligentAlertCoordinator {
@@ -2100,14 +2107,13 @@ public:
           groundLatched_(false) {}
 
     void update(const EnvironmentSnapshot& snap, const EnvironmentDecision& dec,
-                const GroundScanSnapshot& groundScan, uint32_t nowMs,
-                VibrationScheduler& vib, NavicaneBleService& ble) {
+                uint32_t nowMs, VibrationScheduler& vib, NavicaneBleService& ble) {
         updateFront(snap.front, nowMs, vib, ble);
-        updateWall(dec.leftWall, "LEFT", leftWallLatched_, nowMs, ble);
-        updateWall(dec.rightWall, "RIGHT", rightWallLatched_, nowMs, ble);
+        updateWall(dec.leftWall, "LEFT", leftWallLatched_, nowMs, vib, ble);
+        updateWall(dec.rightWall, "RIGHT", rightWallLatched_, nowMs, vib, ble);
         updateSideApproach(dec.leftApproaching, "LEFT", leftAppLatched_, nowMs, vib, ble);
         updateSideApproach(dec.rightApproaching, "RIGHT", rightAppLatched_, nowMs, vib, ble);
-        updateGroundScan(groundScan, nowMs, vib, ble);
+        updateGround(dec.ground, nowMs, vib, ble);
     }
 
 private:
@@ -2136,7 +2142,7 @@ private:
                     frontCritActive_ = true;
                     frontCritCnt_ = 0;
                     char id[32]; nextEventId(id, sizeof(id), nowMs);
-                    vib.request(VibPattern::CRITICAL_SINGLE, 3, nowMs);
+                    vib.setCriticalContinuous(true, nowMs);
                     ble.publishAlertEvent(id, "CRITICAL_OBSTACLE", "FRONT", "CRITICAL", true, 95, nowMs);
                 }
             } else {
@@ -2147,6 +2153,7 @@ private:
                 if (++frontCritClearCnt_ >= kFrontClearSamples) {
                     frontCritActive_ = false;
                     frontCritClearCnt_ = 0;
+                    vib.setCriticalContinuous(false, nowMs);
                 }
             } else {
                 frontCritClearCnt_ = 0;
@@ -2180,10 +2187,11 @@ private:
     }
 
     void updateWall(const WallStatus& wall, const char* dir, bool& latched,
-                    uint32_t nowMs, NavicaneBleService& ble) {
+                    uint32_t nowMs, VibrationScheduler& vib, NavicaneBleService& ble) {
         if (!latched && wall.state == WallState::WALL_TRACKING) {
             latched = true;
             char id[32]; nextEventId(id, sizeof(id), nowMs);
+            vib.request(VibPattern::WALL_DOUBLE, 2, nowMs);
             ble.publishAlertEvent(id, "WALL_DETECTED", dir, "INFO", true, wall.confidence, nowMs);
         } else if (latched && wall.state == WallState::WALL_END_CONFIRMED) {
             latched = false;
@@ -2225,40 +2233,6 @@ private:
         }
     }
 
-    void updateGroundScan(const GroundScanSnapshot& gs, uint32_t nowMs,
-                          VibrationScheduler& vib, NavicaneBleService& ble) {
-        static const char* kPosDirs[3] = {"LEFT", "CENTRE", "RIGHT"};
-        static const char* kDepEvents[3] = {
-            "GROUND_POSSIBLE_DEPRESSION_LEFT",
-            "GROUND_POSSIBLE_DEPRESSION_CENTRE",
-            "GROUND_POSSIBLE_DEPRESSION_RIGHT"
-        };
-        static const char* kRaiseEvents[3] = {
-            "GROUND_POSSIBLE_RAISED_SURFACE_LEFT",
-            "GROUND_POSSIBLE_RAISED_SURFACE_CENTRE",
-            "GROUND_POSSIBLE_RAISED_SURFACE_RIGHT"
-        };
-        for (int i = 0; i < 3; ++i) {
-            const GroundPosStatus& ps = gs.positions[i];
-            if (!ps.calibrated || ps.state == GroundState::UNKNOWN || ps.state == GroundState::UNAVAILABLE) {
-                continue;
-            }
-            if (ps.state == GroundState::BASELINE_NORMAL) {
-                groundPosLatched_[i] = false;
-                continue;
-            }
-            if (!groundPosLatched_[i]) {
-                groundPosLatched_[i] = true;
-                char id[32]; nextEventId(id, sizeof(id), nowMs);
-                const char* evtType = (ps.state == GroundState::POSSIBLE_RAISED_SURFACE)
-                    ? kRaiseEvents[i]
-                    : kDepEvents[i];
-                vib.request(VibPattern::GROUND_DOUBLE_LONG, 2, nowMs);
-                ble.publishAlertEvent(id, evtType, kPosDirs[i], "WARNING", true, 85, nowMs);
-            }
-        }
-    }
-
     uint32_t eventSeq_;
     bool frontCritActive_; uint8_t frontCritCnt_, frontCritClearCnt_;
     bool frontAppActive_; uint8_t frontAppCnt_, frontAppClearCnt_;
@@ -2266,177 +2240,7 @@ private:
     bool leftWallLatched_, rightWallLatched_;
     bool leftAppLatched_, rightAppLatched_;
     bool groundLatched_;
-    bool groundPosLatched_[3] = {false, false, false};
 };
-
-// ============================================================================
-// 8D. SERVO-CONTROLLED 3-POSITION GROUND ANOMALY SCANNER
-// ============================================================================
-class ServoGroundScanner {
-public:
-    // Sequence: 75° -> 90° -> 105° -> 90° -> repeat
-    static constexpr GroundScanPos kSequence[4] = {
-        GroundScanPos::LEFT,
-        GroundScanPos::CENTRE,
-        GroundScanPos::RIGHT,
-        GroundScanPos::CENTRE
-    };
-
-    explicit ServoGroundScanner(const GroundScanConfig& cfg = GroundScanConfig{})
-        : cfg_(cfg), seqIdx_(0), settling_(false), moveStartMs_(0),
-          stepSamples_(0), lastSampleTs_(0), started_(false) {
-        for (int i = 0; i < 3; ++i) {
-            pos_[i] = {false, 0.0f, 0.0f, 0.0f, GroundState::UNKNOWN, 0, 0, 0, 0};
-            calibSum_[i] = 0.0f;
-        }
-    }
-
-    void init(uint32_t nowMs, ServoController& servo, SequentialAcquisitionScheduler& sched) {
-        seqIdx_ = 0;
-        started_ = true;
-        commandPosition(kSequence[seqIdx_], nowMs, servo, sched);
-    }
-
-    void update(uint32_t nowMs, const FilteredObservation& downwardObs,
-                ServoController& servo, SequentialAcquisitionScheduler& sched) {
-        if (!started_) init(nowMs, servo, sched);
-
-        if (settling_) {
-            if ((nowMs - moveStartMs_) >= cfg_.servoSettleMs) {
-                settling_ = false;
-                sched.resetChannelFilter(SensorChannel::DOWNWARD);
-                sched.setChannelReady(SensorChannel::DOWNWARD, true);
-                lastSampleTs_ = downwardObs.timestampMs;
-            }
-            return;
-        }
-
-        if (downwardObs.timestampMs == lastSampleTs_) return;
-        lastSampleTs_ = downwardObs.timestampMs;
-
-        uint8_t p = static_cast<uint8_t>(kSequence[seqIdx_]);
-        if (!downwardObs.valid || downwardObs.stale || downwardObs.degraded) {
-            // Invalid readings never calibrate, trigger, or clear anomalies
-            if (!pos_[p].calibrated) pos_[p].state = GroundState::UNAVAILABLE;
-            return;
-        }
-
-        float d = downwardObs.distanceMeters;
-        pos_[p].currentM = d;
-
-        if (!pos_[p].calibrated) {
-            calibSum_[p] += d;
-            pos_[p].calibCount++;
-            if (pos_[p].calibCount >= cfg_.calibSamplesPerPos) {
-                pos_[p].baselineM = calibSum_[p] / static_cast<float>(pos_[p].calibCount);
-                pos_[p].calibrated = true;
-                pos_[p].state = GroundState::BASELINE_NORMAL;
-                pos_[p].changeM = d - pos_[p].baselineM;
-            }
-            stepSamples_++;
-            if (stepSamples_ >= 1) advance(nowMs, servo, sched);
-            return;
-        }
-
-        float change = d - pos_[p].baselineM;
-        pos_[p].changeM = change;
-
-        if (pos_[p].state == GroundState::POSSIBLE_DEPRESSION) {
-            if (change < cfg_.depressionClearM) {
-                if (++pos_[p].normCnt >= cfg_.normalResetSamples) {
-                    pos_[p].state = GroundState::BASELINE_NORMAL;
-                    pos_[p].normCnt = pos_[p].depCnt = pos_[p].raiseCnt = 0;
-                }
-            } else {
-                pos_[p].normCnt = 0;
-            }
-        } else if (pos_[p].state == GroundState::POSSIBLE_RAISED_SURFACE) {
-            if (change > -cfg_.raisedClearM) {
-                if (++pos_[p].normCnt >= cfg_.normalResetSamples) {
-                    pos_[p].state = GroundState::BASELINE_NORMAL;
-                    pos_[p].normCnt = pos_[p].depCnt = pos_[p].raiseCnt = 0;
-                }
-            } else {
-                pos_[p].normCnt = 0;
-            }
-        } else {
-            if (change >= cfg_.depressionThresholdM) {
-                pos_[p].raiseCnt = 0;
-                pos_[p].normCnt = 0;
-                if (++pos_[p].depCnt >= cfg_.confirmSamples) {
-                    pos_[p].state = GroundState::POSSIBLE_DEPRESSION;
-                }
-            } else if (change <= -cfg_.raisedThresholdM) {
-                pos_[p].depCnt = 0;
-                pos_[p].normCnt = 0;
-                if (++pos_[p].raiseCnt >= cfg_.confirmSamples) {
-                    pos_[p].state = GroundState::POSSIBLE_RAISED_SURFACE;
-                }
-            } else {
-                pos_[p].depCnt = pos_[p].raiseCnt = 0;
-                pos_[p].state = GroundState::BASELINE_NORMAL;
-            }
-        }
-
-        if (++stepSamples_ >= cfg_.samplesPerScanStep) {
-            advance(nowMs, servo, sched);
-        }
-    }
-
-    GroundScanSnapshot snapshot(uint32_t nowMs) const {
-        GroundScanSnapshot out{};
-        out.allCalibrated = pos_[0].calibrated && pos_[1].calibrated && pos_[2].calibrated;
-        out.activePos = kSequence[seqIdx_];
-        out.activeAngleDeg = angleFor(out.activePos);
-        out.settling = settling_;
-        out.timestampMs = nowMs;
-        for (int i = 0; i < 3; ++i) out.positions[i] = pos_[i];
-        return out;
-    }
-
-    static const char* posName(GroundScanPos p) {
-        switch (p) {
-            case GroundScanPos::LEFT:   return "LEFT";
-            case GroundScanPos::CENTRE: return "CENTRE";
-            default:                    return "RIGHT";
-        }
-    }
-
-private:
-    float angleFor(GroundScanPos p) const {
-        switch (p) {
-            case GroundScanPos::LEFT:   return cfg_.angleLeftDeg;
-            case GroundScanPos::CENTRE: return cfg_.angleCentreDeg;
-            default:                    return cfg_.angleRightDeg;
-        }
-    }
-
-    void advance(uint32_t nowMs, ServoController& servo, SequentialAcquisitionScheduler& sched) {
-        seqIdx_ = (seqIdx_ + 1) % 4;
-        commandPosition(kSequence[seqIdx_], nowMs, servo, sched);
-    }
-
-    void commandPosition(GroundScanPos p, uint32_t nowMs,
-                         ServoController& servo, SequentialAcquisitionScheduler& sched) {
-        sched.setChannelReady(SensorChannel::DOWNWARD, false);
-        servo.setAngle(angleFor(p));
-        settling_ = true;
-        moveStartMs_ = nowMs;
-        stepSamples_ = 0;
-    }
-
-    GroundScanConfig cfg_;
-    uint8_t seqIdx_;
-    bool settling_;
-    uint32_t moveStartMs_;
-    uint8_t stepSamples_;
-    uint32_t lastSampleTs_;
-    bool started_;
-    GroundPosStatus pos_[3];
-    float calibSum_[3];
-};
-
-constexpr GroundScanPos ServoGroundScanner::kSequence[4];
 
 } // namespace navicane
 
@@ -2445,7 +2249,9 @@ constexpr GroundScanPos ServoGroundScanner::kSequence[4];
 // ============================================================================
 class Esp32Gpio : public navicane::IGpio {
 public:
-    void setMode(uint8_t pin, Mode mode) override { pinMode(pin, mode == Mode::OUTPUT_PIN ? OUTPUT : INPUT); }
+    void setMode(uint8_t pin, Mode mode) override {
+        pinMode(pin, mode == Mode::OUTPUT_PIN ? OUTPUT : (mode == Mode::INPUT_PULLUP_PIN ? INPUT_PULLUP : INPUT));
+    }
     void write(uint8_t pin, bool high) override { digitalWrite(pin, high ? HIGH : LOW); }
     bool read(uint8_t pin) const override { return digitalRead(pin) == HIGH; }
     void delayMicroseconds(uint32_t us) override { ::delayMicroseconds(us); }
@@ -2478,10 +2284,12 @@ class SideBuzzerController {
 public:
     static constexpr uint32_t kBeepDurationMs = 150;
     static constexpr uint32_t kBeepIntervalMs = 800;
+    static constexpr uint32_t kEmergencyOnMs  = 400;
+    static constexpr uint32_t kEmergencyOffMs = 300;
     static constexpr uint16_t kToneHz = 3000;
 
     explicit SideBuzzerController(navicane::IGpio* gpio, uint8_t pin)
-        : gpio_(gpio), pin_(pin), active_(false), startMs_(0), lastBeepMs_(0) {}
+        : gpio_(gpio), pin_(pin), active_(false), emergencyActive_(false), startMs_(0), lastBeepMs_(0) {}
 
     bool init() {
 #if NAVICANE_ENABLE_ACTUATORS
@@ -2492,6 +2300,27 @@ public:
         return true;
 #else
         return false; // gated until physical wiring is enabled
+#endif
+    }
+
+    void setEmergencyActive(bool active, uint32_t nowMs) {
+#if NAVICANE_ENABLE_ACTUATORS
+        if (!gpio_ || pin_ == 255) return;
+        if (active == emergencyActive_) return;
+        emergencyActive_ = active;
+        if (emergencyActive_) {
+            tone(pin_, kToneHz);
+            active_ = true;
+            startMs_ = nowMs;
+            lastBeepMs_ = nowMs;
+        } else {
+            noTone(pin_);
+            gpio_->write(pin_, false);
+            active_ = false;
+        }
+#else
+        emergencyActive_ = active;
+        (void)nowMs;
 #endif
     }
 
@@ -2511,6 +2340,20 @@ public:
 
     void update(uint32_t nowMs) {
 #if NAVICANE_ENABLE_ACTUATORS
+        if (emergencyActive_) {
+            uint32_t elapsed = nowMs - startMs_;
+            if (active_ && elapsed >= kEmergencyOnMs) {
+                noTone(pin_);
+                gpio_->write(pin_, false);
+                active_ = false;
+                startMs_ = nowMs;
+            } else if (!active_ && elapsed >= kEmergencyOffMs) {
+                tone(pin_, kToneHz);
+                active_ = true;
+                startMs_ = nowMs;
+            }
+            return;
+        }
         if (active_ && (nowMs - startMs_) >= kBeepDurationMs) {
             noTone(pin_);
             gpio_->write(pin_, false);
@@ -2524,7 +2367,7 @@ public:
 private:
     navicane::IGpio* gpio_;
     uint8_t pin_;
-    bool active_;
+    bool active_, emergencyActive_;
     uint32_t startMs_, lastBeepMs_;
 };
 
@@ -2539,6 +2382,7 @@ static navicane::LedController ledController(&espGpio, hwProfile.statusLedPin);
 static navicane::GroundHapticController groundHaptics(&espGpio, hwProfile.vibrationPin);
 static SideBuzzerController sideBuzzer(&espGpio, hwProfile.buzzerPin);
 static navicane::DebouncedButton sosButton(&espGpio, navicane::ButtonId::SOS, hwProfile.sosBtnPin);
+static navicane::DebouncedButton assistButton(&espGpio, navicane::ButtonId::ASSISTANT, hwProfile.assistBtnPin);
 static navicane::NavicaneBleService bleService;
 static navicane::Mpu6050Driver mpuDriver(hwProfile.mpuI2cAddr);
 static navicane::OrientationMonitor orientationMonitor;
@@ -2547,7 +2391,6 @@ static navicane::FallConfirmationManager fallConfirmMgr(&fallDetector);
 static navicane::FallSosHandler fallSosHandler(&alertManager, &bleService);
 static navicane::VibrationScheduler vibScheduler(&espGpio, hwProfile.vibrationPin);
 static navicane::IntelligentAlertCoordinator alertCoordinator;
-static navicane::ServoGroundScanner groundScanner;
 
 #if NAVICANE_USE_PHYSICAL_SENSORS
 static navicane::UltrasonicSensor frontSensor(&espGpio, {navicane::SensorChannel::FRONT, hwProfile.front.trigPin, hwProfile.front.echoPin});
@@ -2583,13 +2426,12 @@ void setup() {
     scheduler.attachSensor(&downwardSensor);
     scheduler.initAll();
 
-    servo.init();
-    groundScanner.init(millis(), servo, scheduler);
     ledController.init();
     groundHaptics.init();
     vibScheduler.init();
     sideBuzzer.init();
     sosButton.init();
+    assistButton.init();
     if (mpuDriver.init(hwProfile.i2cSdaPin, hwProfile.i2cSclPin)) {
         float rx, ry, rz;
         mpuDriver.referenceAxis(rx, ry, rz);
@@ -2604,10 +2446,15 @@ void setup() {
 void loop() {
     uint32_t now = millis();
 
-    // 1. Non-blocking physical SOS button check
+    // 1. Non-blocking physical SOS button (2.5s long-press) & instant Assistant button
     if (sosButton.poll(now) == navicane::ButtonEvent::LONG_PRESS) {
         fallSosHandler.trigger("PHYSICAL_SOS", now);
-        Serial.println("[SOS] Physical SOS button long-press detected!");
+        sideBuzzer.setEmergencyActive(true, now);
+        Serial.println("[SOS] Physical SOS button 2.5s long-press detected!");
+    }
+    if (assistButton.poll(now) == navicane::ButtonEvent::PRESSED) {
+        bleService.publishButtonEvent("ASSISTANT_PRESSED", now);
+        Serial.println("[ASSIST] Assistant button pressed -> ASSISTANT_PRESSED");
     }
 
     // 2. MPU6050 20Hz fall detection + 120s inactivity + 20s app confirmation
@@ -2625,6 +2472,7 @@ void loop() {
         fallConfirmMgr.reset();
         alertManager.clearEmergency(now);
         bleService.clearPendingSos();
+        sideBuzzer.setEmergencyActive(false, now);
         hasFallCmd = false;
         Serial.println("[SOS] Caregiver stopped sharing -> reset to NORMAL_MONITORING");
     }
@@ -2636,25 +2484,23 @@ void loop() {
     } else if (fallAction == navicane::FallConfirmationManager::Action::TRIGGER_MANUAL_SOS) {
         bleService.publishFallAck("FALL_SOS", fallConfirmMgr.currentEventId(), now);
         fallSosHandler.trigger("MANUAL_APP_SOS", now);
-        sideBuzzer.requestBeep(now);
+        sideBuzzer.setEmergencyActive(true, now);
         Serial.println("[FALL] User confirmed SEND SOS -> MANUAL_APP_SOS");
     } else if (fallAction == navicane::FallConfirmationManager::Action::TRIGGER_AUTO_SOS) {
         fallSosHandler.trigger("AUTOMATIC_FALL_SOS", now);
-        sideBuzzer.requestBeep(now);
+        sideBuzzer.setEmergencyActive(true, now);
         Serial.println("[FALL] Confirmation timeout -> AUTOMATIC_FALL_SOS");
     } else if (fallAction == navicane::FallConfirmationManager::Action::CANCELLED) {
         bleService.publishFallAck("FALL_OK", fallConfirmMgr.currentEventId(), now);
         Serial.println("[FALL] Cancelled by user (FALL_OK)");
     }
 
-    // 3. Sequential 4-sensor acquisition + Servo ground scan + Phase 3/4 alerts
+    // 3. Sequential 4-sensor acquisition + Phase 3 intelligence + Phase 4 alerts
     scheduler.tick(now);
     auto snap = scheduler.snapshot();
-    groundScanner.update(now, snap.downward, servo, scheduler);
-    auto groundScanSnap = groundScanner.snapshot(now);
     auto decision = decisionEngine.evaluate(snap, now);
     auto alert = alertManager.updateFromEnvironment(decision, now);
-    alertCoordinator.update(snap, decision, groundScanSnap, now, vibScheduler, bleService);
+    alertCoordinator.update(snap, decision, now, vibScheduler, bleService);
     vibScheduler.update(now);
     // Physical buzzer is strictly reserved for confirmed emergency SOS events only.
     sideBuzzer.update(now);
@@ -2683,16 +2529,9 @@ void loop() {
                       static_cast<unsigned>(alert.category),
                       mpuDriver.isHealthy() ? "OK" : "OFFLINE",
                       static_cast<unsigned>(fallDetector.state()));
-        const auto& activeGroundPos = groundScanSnap.positions[static_cast<uint8_t>(groundScanSnap.activePos)];
-        Serial.printf("[GROUND_SCAN] pos=%s(%.0fdeg) settling=%s cal=%s dist=%.2fm base=%.2fm chg=%+.2fm state=%u haptics=%s\n",
-                      navicane::ServoGroundScanner::posName(groundScanSnap.activePos),
-                      groundScanSnap.activeAngleDeg,
-                      groundScanSnap.settling ? "YES" : "NO",
-                      activeGroundPos.calibrated ? "OK" : "CAL",
-                      activeGroundPos.currentM,
-                      activeGroundPos.baselineM,
-                      activeGroundPos.changeM,
-                      static_cast<unsigned>(activeGroundPos.state),
+        Serial.printf("[GROUND] state=%u baseline=%.2fm current=%.2fm deviation=%+.2fm haptics=%s\n",
+                      static_cast<unsigned>(decision.ground.state), decision.ground.baselineM,
+                      decision.ground.currentM, decision.ground.deviationM,
                       NAVICANE_ENABLE_ACTUATORS ? "CONFIGURED" : "DISABLED_UNVERIFIED");
     }
 }

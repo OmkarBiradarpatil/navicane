@@ -309,7 +309,7 @@ export default function SensorMonitor() {
                 </div>
                 {gyroStatus?.fall === 3 && (
                   <div style={{ fontSize: 10.5, color: 'var(--muted)', marginTop: 2 }}>
-                    Waiting 40s inactivity before voice prompt
+                    Waiting 120s inactivity before voice prompt
                   </div>
                 )}
               </div>
