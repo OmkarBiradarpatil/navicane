@@ -167,6 +167,7 @@ export class BleConnectionManager {
 
     this.seqTrackers = {
       telemetry: new SequenceTracker(),
+      environment: new SequenceTracker(),
       status: new SequenceTracker(),
       sos: new SequenceTracker(),
       button: new SequenceTracker(),
@@ -186,6 +187,7 @@ export class BleConnectionManager {
       lastEvent: null,
       lastEventAt: null,
       lastTelemetry: null,
+      lastEnvironmentState: null,
       lastDeviceStatus: null,
       lastButtonEvent: null,
       lastAlertEvent: null,
@@ -303,6 +305,7 @@ export class BleConnectionManager {
     this.userInitiatedDisconnect = false
     this._cleanupGattResources()
     this.seqTrackers.telemetry.reset()
+    this.seqTrackers.environment.reset()
     this.seqTrackers.status.reset()
     this.seqTrackers.sos.reset()
     this.seqTrackers.button.reset()
@@ -654,7 +657,16 @@ export class BleConnectionManager {
     const frame = decoded.frame
 
     if (charKey === 'SENSOR_TELEMETRY') {
-      if (frame.type !== 'SENSOR_TELEMETRY' && frame.type !== 'ENVIRONMENT_STATE') return
+      if (frame.type === 'ENVIRONMENT_STATE') {
+        if (!this.seqTrackers.environment.accept(frame.seq)) return
+        this._patch({
+          lastEnvironmentState: { ...frame, source: 'PHYSICAL_ESP32_BLE' },
+          lastEvent: { type: frame.type, seq: frame.seq, ts: frame.deviceTimestampMs },
+          lastEventAt: receivedAt,
+        })
+        return
+      }
+      if (frame.type !== 'SENSOR_TELEMETRY') return
       if (!this.seqTrackers.telemetry.accept(frame.seq)) return
       this._patch({
         lastTelemetry: { ...frame, source: 'PHYSICAL_ESP32_BLE' },
