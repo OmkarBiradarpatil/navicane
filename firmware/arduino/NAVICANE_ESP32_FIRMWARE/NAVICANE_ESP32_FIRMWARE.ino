@@ -2097,8 +2097,8 @@ public:
     void update(const EnvironmentSnapshot& snap, const EnvironmentDecision& dec,
                 uint32_t nowMs, VibrationScheduler& vib, NavicaneBleService& ble) {
         updateFront(snap.front, nowMs, vib, ble);
-        updateWall(dec.leftWall, "LEFT", leftWallLatched_, nowMs, vib, ble);
-        updateWall(dec.rightWall, "RIGHT", rightWallLatched_, nowMs, vib, ble);
+        updateWall(dec.leftWall, "LEFT", leftWallLatched_, nowMs, ble);
+        updateWall(dec.rightWall, "RIGHT", rightWallLatched_, nowMs, ble);
         updateSideApproach(dec.leftApproaching, "LEFT", leftAppLatched_, nowMs, vib, ble);
         updateSideApproach(dec.rightApproaching, "RIGHT", rightAppLatched_, nowMs, vib, ble);
         updateGround(dec.ground, nowMs, vib, ble);
@@ -2174,11 +2174,10 @@ private:
     }
 
     void updateWall(const WallStatus& wall, const char* dir, bool& latched,
-                    uint32_t nowMs, VibrationScheduler& vib, NavicaneBleService& ble) {
+                    uint32_t nowMs, NavicaneBleService& ble) {
         if (!latched && wall.state == WallState::WALL_TRACKING) {
             latched = true;
             char id[32]; nextEventId(id, sizeof(id), nowMs);
-            vib.request(VibPattern::WALL_DOUBLE, 2, nowMs);
             ble.publishAlertEvent(id, "WALL_DETECTED", dir, "INFO", true, wall.confidence, nowMs);
         } else if (latched && wall.state == WallState::WALL_END_CONFIRMED) {
             latched = false;
