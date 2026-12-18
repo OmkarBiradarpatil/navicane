@@ -1,0 +1,57 @@
+name: NAVICANE Android Change Guard
+
+on:
+  push:
+    branches:
+      - feature/android-parity
+      - feature/navicane-android-app
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  protect-website:
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'feature/android')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Reject accidental website edits from Android work
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            BASE_SHA="$PR_BASE"
+            CHANGED_FILES="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
+          elif [[ -n "$PUSH_BEFORE" && ! "$PUSH_BEFORE" =~ ^0+$ ]]; then
+            CHANGED_FILES="$(git diff --name-only "$PUSH_BEFORE" "$HEAD_SHA")"
+          else
+            CHANGED_FILES="$(git diff-tree --no-commit-id --name-only -r "$HEAD_SHA")"
+          fi
+
+          echo "Files changed in this Android branch update:"
+          printf '%s\n' "$CHANGED_FILES"
+
+          WEBSITE_FILES="$(printf '%s\n' "$CHANGED_FILES" | grep -E '^(src/|public/|index\.html$|vite\.config\.js$|package\.json$|package-lock\.json$)' || true)"
+
+          if [[ -n "$WEBSITE_FILES" ]]; then
+            echo "::error::Android parity work must not modify the existing website surface."
+            printf '%s\n' "$WEBSITE_FILES"
+            echo "::error::Move website changes to a separately reviewed website task/branch."
+            exit 1
+          fi
+
+          echo "Website-scope guard passed."

@@ -47,6 +47,22 @@ jobs:
       - name: Verify Flutter environment
         run: flutter doctor -v
 
+      - name: Install Android SDK 36
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::Android sdkmanager was not found under $SDK_ROOT"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+
       - name: Locate Android APK signer
         id: apk-signer
         shell: bash
@@ -101,7 +117,7 @@ jobs:
           EOF
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Android signing secrets are not configured; only the signed debug APK will be published."
+            echo "::warning::Android signing secrets are not configured; a debug-key-signed APK will be published as a CI artifact. Versioned releases remain blocked."
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -202,7 +218,7 @@ jobs:
             - **Package ID:** `com.navicane.app`
             - **Minimum Android:** API 26 (Android 8.0+)
             - **Target Android API:** 34
-            - **Compile SDK:** 35
+            - **Compile SDK:** 36
             - **Operating Mode:** Foreground-Only (BLE + GPS active while app is open)
             - **Signed Release:** `true`
 
