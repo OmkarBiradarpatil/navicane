@@ -60,7 +60,7 @@ jobs:
             echo "::error::Android sdkmanager was not found under $SDK_ROOT"
             exit 1
           fi
-          yes | "$SDKMANAGER" --licenses >/dev/null
+          (yes || true) | "$SDKMANAGER" --licenses >/dev/null
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Locate Android APK signer
