@@ -2096,7 +2096,7 @@ public:
 
     void update(const EnvironmentSnapshot& snap, const EnvironmentDecision& dec,
                 uint32_t nowMs, VibrationScheduler& vib, NavicaneBleService& ble) {
-        updateFront(snap.front, nowMs, vib, ble);
+        updateFront(snap.front, dec.front, nowMs, vib, ble);
         updateWall(dec.leftWall, "LEFT", leftWallLatched_, nowMs, ble);
         updateWall(dec.rightWall, "RIGHT", rightWallLatched_, nowMs, ble);
         updateSideApproach(dec.leftApproaching, "LEFT", leftAppLatched_, nowMs, vib, ble);
@@ -2110,8 +2110,8 @@ private:
                  static_cast<unsigned long>(++eventSeq_), static_cast<unsigned long>(nowMs));
     }
 
-    void updateFront(const FilteredObservation& obs, uint32_t nowMs,
-                     VibrationScheduler& vib, NavicaneBleService& ble) {
+    void updateFront(const FilteredObservation& obs, const DirectionalObservation& frontDec,
+                     uint32_t nowMs, VibrationScheduler& vib, NavicaneBleService& ble) {
         if (!obs.valid || obs.stale || obs.degraded) {
             // Invalid readings never trigger or clear front alerts
             frontCritCnt_ = 0;
@@ -2147,18 +2147,21 @@ private:
             }
         }
 
-        // 2. Front approaching object (vibration only, no voice)
+        // 2. Front obstacle / approaching object (1 pulse vibration only, no voice)
         if (!frontCritActive_ && d <= kFrontApproachMaxM) {
             frontAppClearCnt_ = 0;
-            if (hasFrontPrev_ && d < (frontPrevM_ - kFrontApproachStepM)) {
-                if (++frontAppCnt_ >= kFrontApproachSamples && !frontAppActive_) {
-                    frontAppActive_ = true;
-                    char id[32]; nextEventId(id, sizeof(id), nowMs);
-                    vib.request(VibPattern::APPROACHING_SHORT, 1, nowMs);
-                    ble.publishAlertEvent(id, "OBSTACLE_APPROACHING", "FRONT", "CAUTION", true, 85, nowMs);
-                }
+            bool approaching = hasFrontPrev_ && d < (frontPrevM_ - kFrontApproachStepM);
+            if (approaching) {
+                if (frontAppCnt_ < 255) ++frontAppCnt_;
             } else if (hasFrontPrev_ && d > (frontPrevM_ + kFrontApproachStepM)) {
                 frontAppCnt_ = 0;
+            }
+            bool detectedObstacle = (frontDec.state == ChannelObstacleState::OBSTACLE_DETECTED);
+            if (!frontAppActive_ && (detectedObstacle || frontAppCnt_ >= kFrontApproachSamples)) {
+                frontAppActive_ = true;
+                char id[32]; nextEventId(id, sizeof(id), nowMs);
+                vib.request(VibPattern::APPROACHING_SHORT, 1, nowMs);
+                ble.publishAlertEvent(id, "OBSTACLE_APPROACHING", "FRONT", "CAUTION", true, 85, nowMs);
             }
         } else if (d > kFrontApproachClearM) {
             frontAppCnt_ = 0;
@@ -2415,6 +2418,7 @@ void setup() {
     ledController.init();
     groundHaptics.init();
     vibScheduler.init();
+    vibScheduler.request(navicane::VibPattern::APPROACHING_SHORT, 1, millis()); // 150ms boot haptic check
     sideBuzzer.init();
     sosButton.init();
     assistButton.init();
