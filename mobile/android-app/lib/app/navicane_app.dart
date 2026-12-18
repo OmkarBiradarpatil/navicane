@@ -107,11 +107,11 @@ class _AppBootstrapShellState extends State<_AppBootstrapShell>
     }
 
     ble.onValidatedSosEvent = (event) async {
+      final loc = context.read<LocationService>().latest;
       await PlatformService.startForegroundService(
         title: 'NAVICANE SOS Active',
         body: 'Emergency session active and sharing location',
       );
-      final loc = context.read<LocationService>().latest;
       await voice.announceSosActivated(
         profile: _cachedProfile,
         locationStatusText: loc.hasCoordinates

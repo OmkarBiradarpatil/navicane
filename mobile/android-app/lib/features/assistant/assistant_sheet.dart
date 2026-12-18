@@ -76,7 +76,7 @@ class _AssistantCommandSheetState extends State<AssistantCommandSheet> {
               final caneText = ble.isConnected
                   ? 'Smart cane connected.'
                   : 'Smart cane disconnected.';
-              final gpsText = loc.latestSnapshot?.hasCoordinates == true
+              final gpsText = loc.latest.hasCoordinates
                   ? 'GPS coordinates available.'
                   : 'GPS coordinates unavailable.';
               await voice.speakText('$caneText $gpsText', bypassDedup: true);

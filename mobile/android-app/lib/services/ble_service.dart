@@ -289,7 +289,7 @@ class BleService extends ChangeNotifier {
     _connSub = device.connectionState.listen((connState) {
       if (connState == BluetoothConnectionState.disconnected &&
           !_userRequestedDisconnect &&
-          _status == BleConnectionStatus.connected) {
+          isConnected) {
         _handleUnexpectedDisconnect();
       }
     });
