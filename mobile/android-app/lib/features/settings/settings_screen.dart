@@ -255,7 +255,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 subtitle: const Text(
                   'Allow fresh foreground GPS attachment and 10-minute updates during active SOS.',
                 ),
-                value: sos.sharingConsent,
+                value: sos.sharingConsentGranted,
                 onChanged: sos.setSharingConsent,
               ),
             ),
