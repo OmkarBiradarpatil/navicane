@@ -9,10 +9,13 @@ import '../../services/ble_service.dart';
 import '../../services/location_service.dart';
 import '../../services/platform_service.dart';
 import '../../services/sos_coordinator.dart';
+import '../../services/voice_manager.dart';
 import '../../shared/widgets/status_badge.dart';
 
 class EmergencySosScreen extends StatefulWidget {
-  const EmergencySosScreen({super.key});
+  const EmergencySosScreen({super.key, this.fullScreenEmergency = false});
+
+  final bool fullScreenEmergency;
 
   @override
   State<EmergencySosScreen> createState() => _EmergencySosScreenState();
@@ -82,14 +85,44 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
     final api = context.watch<NavicaneApiClient>();
     final ble = context.watch<BleService>();
     final loc = context.watch<LocationService>();
+    final voice = context.watch<VoiceManager>();
 
     final active = sos.activeSession;
     final pendingFall = ble.pendingFallConfirmation;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Emergency SOS'),
+        backgroundColor: widget.fullScreenEmergency
+            ? NavicaneColors.emergency
+            : null,
+        foregroundColor: widget.fullScreenEmergency ? Colors.white : null,
+        title: Text(
+          widget.fullScreenEmergency
+              ? 'EMERGENCY SOS ACTIVE'
+              : 'Emergency SOS',
+        ),
         actions: [
+          if (widget.fullScreenEmergency ||
+              active != null ||
+              sos.phase != SosDeliveryPhase.idle)
+            TextButton.icon(
+              onPressed: voice.stopSpeaking,
+              icon: Icon(
+                Icons.volume_off,
+                color: widget.fullScreenEmergency
+                    ? Colors.white
+                    : NavicaneColors.emergency,
+              ),
+              label: Text(
+                'Stop Voice',
+                style: TextStyle(
+                  color: widget.fullScreenEmergency
+                      ? Colors.white
+                      : NavicaneColors.emergency,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
           if (active != null)
             IconButton(
               onPressed: sos.syncActiveSession,
@@ -137,9 +170,22 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 10),
-                        Text(
-                          'Telegram Status: ${_honestTelegramSummary(sos, active)}',
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.icon(
+                              onPressed: voice.stopSpeaking,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: NavicaneColors.inkPrimary,
+                                foregroundColor: Colors.white,
+                              ),
+                              icon: const Icon(Icons.volume_off),
+                              label: const Text('Stop Voice Output'),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'Telegram Status: ${_honestTelegramSummary(sos, active)}',
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 6),
@@ -195,6 +241,14 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
                               ),
                             ),
                           ],
+                          if (widget.fullScreenEmergency) ...[
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              onPressed: _openEmergencyDialer,
+                              icon: const Icon(Icons.local_hospital_outlined),
+                              label: const Text('Call Emergency Services (112)'),
+                            ),
+                          ],
                         ],
                       ],
                     ),
@@ -202,6 +256,20 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
                 ),
               ),
 
+            if (widget.fullScreenEmergency) ...[
+              if (active != null && active.isSharingActive)
+                FilledButton.icon(
+                  onPressed: sos.stopSharing,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: NavicaneColors.inkPrimary,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(52),
+                  ),
+                  icon: const Icon(Icons.location_off),
+                  label: const Text('Stop Location Sharing'),
+                ),
+              const SizedBox(height: 12),
+            ] else ...[
             if (pendingFall != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 14),
@@ -299,10 +367,18 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
                       onPressed: (sos.phase == SosDeliveryPhase.submitting ||
                               sos.phase == SosDeliveryPhase.acquiringGps)
                           ? null
-                          : () => sos.triggerSos(
+                          : () {
+                              voice.announceSosActivated(
+                                profile: _profile,
+                                locationStatusText: loc.latest.hasCoordinates
+                                    ? 'GPS coordinates acquired'
+                                    : 'waiting for GPS location',
+                              );
+                              sos.triggerSos(
                                 triggerSource: 'android_app',
                                 deviceId: api.pairedDeviceId,
-                              ),
+                              );
+                            },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: NavicaneColors.emergency,
                         foregroundColor: Colors.white,
@@ -478,6 +554,7 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
                   ),
                 ),
               ),
+            ],
           ],
         ),
       ),

@@ -274,6 +274,7 @@ class _AppBootstrapShellState extends State<_AppBootstrapShell>
     }
 
     final api = context.watch<NavicaneApiClient>();
+    final sos = context.watch<SosCoordinator>();
     if (!api.isAuthenticated) {
       return DeviceSetupScreen(
         onSetupComplete: () async {
@@ -287,6 +288,16 @@ class _AppBootstrapShellState extends State<_AppBootstrapShell>
           if (mounted) setState(() {});
         },
       );
+    }
+
+    final isFullScreenSos = sos.phase == SosDeliveryPhase.acquiringGps ||
+        sos.phase == SosDeliveryPhase.submitting ||
+        sos.phase == SosDeliveryPhase.unconfirmedOfflineRetrying ||
+        (sos.activeSession != null &&
+            sos.activeSession!.isEmergencyActive &&
+            sos.activeSession!.isSharingActive);
+    if (isFullScreenSos) {
+      return const EmergencySosScreen(fullScreenEmergency: true);
     }
 
     final tabs = [

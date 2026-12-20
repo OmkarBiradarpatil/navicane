@@ -172,6 +172,7 @@ class SosCoordinator extends ChangeNotifier {
 
   Timer? _tenMinuteTimer;
   Timer? _retryTimer;
+  Timer? _statusSyncTimer;
 
   SosDeliveryPhase get phase => _phase;
   SosSessionOut? get activeSession => _activeSession;
@@ -222,10 +223,12 @@ class SosCoordinator extends ChangeNotifier {
           _activeSession = activeList.first;
           _phase = SosDeliveryPhase.confirmed;
           await refreshDeliveries();
-          if (_activeSession!.isSharingActive &&
-              _sharingConsentGranted &&
-              _isForegroundActive) {
+          if (_activeSession!.isSharingActive && _sharingConsentGranted) {
             _startTenMinuteLocationLoop();
+          }
+          if (_activeSession!.isEmergencyActive ||
+              _activeSession!.isSharingActive) {
+            _startStatusSyncLoop();
           }
         }
       } catch (_) {}
@@ -348,10 +351,11 @@ class SosCoordinator extends ChangeNotifier {
           : 'SOS confirmed by backend and caregivers notified.';
 
       await refreshDeliveries();
-      if (_activeSession!.isSharingActive &&
-          _sharingConsentGranted &&
-          _isForegroundActive) {
+      if (_activeSession!.isSharingActive && _sharingConsentGranted) {
         _startTenMinuteLocationLoop();
+      }
+      if (_activeSession!.isEmergencyActive || _activeSession!.isSharingActive) {
+        _startStatusSyncLoop();
       }
       notifyListeners();
     } on ApiException catch (e) {
@@ -391,6 +395,13 @@ class SosCoordinator extends ChangeNotifier {
     _tenMinuteTimer?.cancel();
     _tenMinuteTimer = Timer.periodic(AppConfig.locationShareInterval, (_) {
       sendForegroundLocationUpdate();
+    });
+  }
+
+  void _startStatusSyncLoop() {
+    _statusSyncTimer?.cancel();
+    _statusSyncTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      syncActiveSession();
     });
   }
 
@@ -449,6 +460,10 @@ class SosCoordinator extends ChangeNotifier {
       _activeSession = updated;
       if (!updated.isSharingActive) {
         _tenMinuteTimer?.cancel();
+        if (!updated.isEmergencyActive || updated.sharingStatus == 'STOPPED') {
+          _statusSyncTimer?.cancel();
+          _statusMessage = 'Location sharing stopped by caregiver.';
+        }
       }
       await refreshDeliveries();
       notifyListeners();
@@ -462,6 +477,7 @@ class SosCoordinator extends ChangeNotifier {
       final res = await _gateway.stopSosSharing(session.id);
       _activeSession = res.session;
       _tenMinuteTimer?.cancel();
+      _statusSyncTimer?.cancel();
       _statusMessage =
           'Location sharing stopped. Emergency record remains preserved.';
       notifyListeners();
@@ -491,6 +507,7 @@ class SosCoordinator extends ChangeNotifier {
   void dispose() {
     _tenMinuteTimer?.cancel();
     _retryTimer?.cancel();
+    _statusSyncTimer?.cancel();
     super.dispose();
   }
 }

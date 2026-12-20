@@ -37,7 +37,7 @@ def run_polling() -> None:
         res = client.get_updates(offset=offset, timeout=20)
         if not res.get("ok"):
             logger.warning("Polling error", extra={"outcome": res.get("error_category")})
-            time.sleep(3)
+            time.sleep(1)
             continue
         for upd in res.get("result") or []:
             uid = upd.get("update_id")
