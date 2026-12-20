@@ -106,7 +106,19 @@ class _AppBootstrapShellState extends State<_AppBootstrapShell>
       } catch (_) {}
     }
 
+    var wasBleConnected = ble.isConnected;
+    ble.addListener(() {
+      final nowConnected = ble.isConnected;
+      if (nowConnected && !wasBleConnected) {
+        PlatformService.bringToFront();
+      }
+      wasBleConnected = nowConnected;
+    });
+
     ble.onValidatedSosEvent = (event) async {
+      await PlatformService.stopFallVoiceListening();
+      PlatformService.setFallVoiceResultHandler(null);
+      await PlatformService.bringToFront();
       final loc = context.read<LocationService>().latest;
       await PlatformService.startForegroundService(
         title: 'NAVICANE SOS Active',
@@ -127,11 +139,45 @@ class _AppBootstrapShellState extends State<_AppBootstrapShell>
       }
     };
 
-    ble.onFallConfirmationRequired = (_) {
-      voice.announceFallConfirmationPrompt();
+    ble.onFallConfirmationRequired = (event) async {
+      await PlatformService.bringToFront();
       if (mounted) {
         setState(() => _tabIndex = 2);
       }
+      await voice.announceFallConfirmationPrompt();
+      final micGranted = await PlatformService.requestMicPermission();
+      if (!micGranted) return;
+      var handled = false;
+      PlatformService.setFallVoiceResultHandler((text, isFinal) async {
+        if (handled) return;
+        final lower = text.toLowerCase().trim();
+        final wantsSos = lower.contains('send sos') ||
+            lower.contains('help me') ||
+            lower.contains('need help') ||
+            lower.contains('emergency') ||
+            lower.contains('call for help') ||
+            RegExp(r'\bsos\b').hasMatch(lower) ||
+            (isFinal && RegExp(r'^no$').hasMatch(lower));
+        final isOkay = !wantsSos &&
+            (lower.contains("i'm okay") ||
+                lower.contains('i am okay') ||
+                lower.contains("i'm fine") ||
+                lower.contains("i'm safe") ||
+                lower.contains('no emergency') ||
+                RegExp(r'\b(okay|ok|fine|safe|yes)\b').hasMatch(lower));
+        if (wantsSos) {
+          handled = true;
+          await PlatformService.stopFallVoiceListening();
+          PlatformService.setFallVoiceResultHandler(null);
+          await ble.sendFallCommand('FALL_SOS', eventId: event.eventId);
+        } else if (isOkay) {
+          handled = true;
+          await PlatformService.stopFallVoiceListening();
+          PlatformService.setFallVoiceResultHandler(null);
+          await ble.sendFallCommand('FALL_OK', eventId: event.eventId);
+        }
+      });
+      await PlatformService.startFallVoiceListening();
     };
 
     ble.onAlertEvent = (alert) {

@@ -15,19 +15,25 @@ class PermissionSnapshot {
     required this.bluetoothConnect,
     required this.legacyBluetooth,
     required this.locationForeground,
+    this.locationAlways = AppPermissionGrant.denied,
+    this.appearOnTop = AppPermissionGrant.denied,
   });
 
   const PermissionSnapshot.initial({this.androidSdkInt = 31})
       : bluetoothScan = AppPermissionGrant.denied,
         bluetoothConnect = AppPermissionGrant.denied,
         legacyBluetooth = AppPermissionGrant.denied,
-        locationForeground = AppPermissionGrant.denied;
+        locationForeground = AppPermissionGrant.denied,
+        locationAlways = AppPermissionGrant.denied,
+        appearOnTop = AppPermissionGrant.denied;
 
   final int androidSdkInt;
   final AppPermissionGrant bluetoothScan;
   final AppPermissionGrant bluetoothConnect;
   final AppPermissionGrant legacyBluetooth;
   final AppPermissionGrant locationForeground;
+  final AppPermissionGrant locationAlways;
+  final AppPermissionGrant appearOnTop;
 
   bool get isAndroid12OrHigher => androidSdkInt >= 31;
 
@@ -44,7 +50,10 @@ class PermissionSnapshot {
   bool get isLocationReady =>
       locationForeground == AppPermissionGrant.granted;
 
-  bool get isAllReady => isBluetoothReady && isLocationReady;
+  bool get isLocationAlwaysReady =>
+      locationAlways == AppPermissionGrant.granted;
+
+  bool get isAllReady => isBluetoothReady && isLocationReady && isLocationAlwaysReady;
 
   bool get hasAnyPermanentDenial {
     if (isAndroid12OrHigher) {
@@ -123,6 +132,8 @@ class PermissionService extends ChangeNotifier {
     try {
       final sdkInt = await _getSdkInt();
       final location = await _adapter.status(Permission.locationWhenInUse);
+      final locationAlways = await _adapter.status(Permission.locationAlways);
+      final overlay = await _adapter.status(Permission.systemAlertWindow);
 
       if (sdkInt >= 31) {
         final scan = await _adapter.status(Permission.bluetoothScan);
@@ -133,6 +144,8 @@ class PermissionService extends ChangeNotifier {
           bluetoothConnect: mapStatus(connect),
           legacyBluetooth: AppPermissionGrant.granted,
           locationForeground: mapStatus(location),
+          locationAlways: mapStatus(locationAlways),
+          appearOnTop: mapStatus(overlay),
         );
       } else {
         final legacyBt = await _adapter.status(Permission.bluetooth);
@@ -142,6 +155,8 @@ class PermissionService extends ChangeNotifier {
           bluetoothConnect: AppPermissionGrant.granted,
           legacyBluetooth: mapStatus(legacyBt),
           locationForeground: mapStatus(location),
+          locationAlways: mapStatus(locationAlways),
+          appearOnTop: mapStatus(overlay),
         );
       }
       return _snapshot;
@@ -168,9 +183,29 @@ class PermissionService extends ChangeNotifier {
   }
 
   Future<PermissionSnapshot> requestLocationPermission() async {
-    // Foreground-only: requests coarse + fine together without ACCESS_BACKGROUND_LOCATION.
-    await _adapter.request([
+    // Two-step Android requirement: grant foreground location first, then Always-On (background).
+    final results = await _adapter.request([
       Permission.locationWhenInUse,
+    ]);
+    final fg = results[Permission.locationWhenInUse];
+    if (fg != null && (fg.isGranted || fg.isLimited)) {
+      await _adapter.request([
+        Permission.locationAlways,
+      ]);
+    }
+    return refreshStatuses();
+  }
+
+  Future<PermissionSnapshot> requestAlwaysLocationPermission() async {
+    await _adapter.request([
+      Permission.locationAlways,
+    ]);
+    return refreshStatuses();
+  }
+
+  Future<PermissionSnapshot> requestAppearOnTopPermission() async {
+    await _adapter.request([
+      Permission.systemAlertWindow,
     ]);
     return refreshStatuses();
   }

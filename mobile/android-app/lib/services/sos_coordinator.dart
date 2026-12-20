@@ -256,9 +256,7 @@ class SosCoordinator extends ChangeNotifier {
 
   void setForegroundActive(bool active) {
     _isForegroundActive = active;
-    if (!active) {
-      _tenMinuteTimer?.cancel();
-    } else if (_activeSession != null &&
+    if (_activeSession != null &&
         _activeSession!.isSharingActive &&
         _sharingConsentGranted) {
       _startTenMinuteLocationLoop();
@@ -383,7 +381,7 @@ class SosCoordinator extends ChangeNotifier {
   void _scheduleOfflineRetry() {
     _retryTimer?.cancel();
     _retryTimer = Timer(const Duration(seconds: 15), () {
-      if (_pendingOfflineSos != null && _isForegroundActive) {
+      if (_pendingOfflineSos != null) {
         retryPendingSos();
       }
     });
@@ -398,7 +396,7 @@ class SosCoordinator extends ChangeNotifier {
 
   Future<bool> sendForegroundLocationUpdate() async {
     final session = _activeSession;
-    if (session == null || !_sharingConsentGranted || !_isForegroundActive) {
+    if (session == null || !_sharingConsentGranted) {
       return false;
     }
 

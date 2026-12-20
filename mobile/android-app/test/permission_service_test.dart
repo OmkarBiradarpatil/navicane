@@ -9,6 +9,8 @@ class _FakePermAdapter implements PermissionPlatformAdapter {
     Permission.bluetoothConnect: PermissionStatus.denied,
     Permission.bluetooth: PermissionStatus.denied,
     Permission.locationWhenInUse: PermissionStatus.denied,
+    Permission.locationAlways: PermissionStatus.denied,
+    Permission.systemAlertWindow: PermissionStatus.denied,
   };
   bool settingsOpened = false;
 
@@ -69,8 +71,10 @@ void main() {
     expect(snap.isBluetoothReady, isFalse);
 
     adapter.statuses[Permission.locationWhenInUse] = PermissionStatus.granted;
+    adapter.statuses[Permission.locationAlways] = PermissionStatus.granted;
     snap = await service.refreshStatuses();
     expect(snap.isBluetoothReady, isTrue);
+    expect(snap.isLocationAlwaysReady, isTrue);
     expect(snap.isAllReady, isTrue);
   });
 }

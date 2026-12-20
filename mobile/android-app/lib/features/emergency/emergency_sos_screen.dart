@@ -102,6 +102,106 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            // Prominent Emergency Information Card at the top during SOS
+            if (active != null || sos.phase != SosDeliveryPhase.idle)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Card(
+                  color: NavicaneColors.emergencySoft,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.medical_information,
+                              color: NavicaneColors.emergency,
+                            ),
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Text(
+                                'Emergency Information',
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                  color: NavicaneColors.emergency,
+                                ),
+                              ),
+                            ),
+                            StatusBadge(
+                              label: active?.emergencyStatus ??
+                                  sos.phase.name.toUpperCase(),
+                              tone: BadgeTone.danger,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Telegram Status: ${_honestTelegramSummary(sos, active)}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Location: ${loc.latest.hasCoordinates ? "${loc.latest.latitude!.toStringAsFixed(5)}, ${loc.latest.longitude!.toStringAsFixed(5)} (${loc.latest.freshness.name.toUpperCase()})" : "Unavailable"}',
+                        ),
+                        const Divider(height: 20),
+                        if (_profile == null)
+                          const Text(
+                            'No Emergency Profile saved yet. Configure your blood group and contacts in Settings > Emergency Profile.',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          )
+                        else ...[
+                          Text(
+                            'Name: ${_profile!.fullName}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            'Blood Group: ${_profile!.bloodGroup}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: NavicaneColors.emergency,
+                            ),
+                          ),
+                          if (_profile!.medicalNotes != null &&
+                              _profile!.medicalNotes!.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                'Medical Notes: ${_profile!.medicalNotes!}',
+                              ),
+                            ),
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            onPressed: () => PlatformService.openDialer(
+                              _profile!.primaryContactPhone,
+                            ),
+                            icon: const Icon(Icons.call),
+                            label: Text(
+                              'Call ${_profile!.primaryContactName}: ${_profile!.primaryContactPhone}',
+                            ),
+                          ),
+                          if (_profile!.secondaryContactName != null &&
+                              _profile!.secondaryContactPhone != null) ...[
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              onPressed: () => PlatformService.openDialer(
+                                _profile!.secondaryContactPhone!,
+                              ),
+                              icon: const Icon(Icons.call_outlined),
+                              label: Text(
+                                'Call ${_profile!.secondaryContactName!}: ${_profile!.secondaryContactPhone!}',
+                              ),
+                            ),
+                          ],
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
             if (pendingFall != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 14),
@@ -253,106 +353,6 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
             ),
 
             const SizedBox(height: 16),
-
-            // Prominent Emergency Information Card (Profile + Contacts + Honest Delivery Status)
-            if (active != null || sos.phase != SosDeliveryPhase.idle)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Card(
-                  color: NavicaneColors.emergencySoft,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.medical_information,
-                              color: NavicaneColors.emergency,
-                            ),
-                            const SizedBox(width: 8),
-                            const Expanded(
-                              child: Text(
-                                'Emergency Information',
-                                style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w800,
-                                  color: NavicaneColors.emergency,
-                                ),
-                              ),
-                            ),
-                            StatusBadge(
-                              label: active?.emergencyStatus ??
-                                  sos.phase.name.toUpperCase(),
-                              tone: BadgeTone.danger,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          'Telegram Status: ${_honestTelegramSummary(sos, active)}',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Location: ${loc.latest.hasCoordinates ? "${loc.latest.latitude!.toStringAsFixed(5)}, ${loc.latest.longitude!.toStringAsFixed(5)} (${loc.latest.freshness.name.toUpperCase()})" : "Unavailable"}',
-                        ),
-                        const Divider(height: 20),
-                        if (_profile == null)
-                          const Text(
-                            'No Emergency Profile saved yet. Configure your blood group and contacts in Settings > Emergency Profile.',
-                            style: TextStyle(fontWeight: FontWeight.w600),
-                          )
-                        else ...[
-                          Text(
-                            'Name: ${_profile!.fullName}',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          Text(
-                            'Blood Group: ${_profile!.bloodGroup}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              color: NavicaneColors.emergency,
-                            ),
-                          ),
-                          if (_profile!.medicalNotes != null &&
-                              _profile!.medicalNotes!.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                'Medical Notes: ${_profile!.medicalNotes!}',
-                              ),
-                            ),
-                          const SizedBox(height: 10),
-                          OutlinedButton.icon(
-                            onPressed: () => PlatformService.openDialer(
-                              _profile!.primaryContactPhone,
-                            ),
-                            icon: const Icon(Icons.call),
-                            label: Text(
-                              'Call ${_profile!.primaryContactName}: ${_profile!.primaryContactPhone}',
-                            ),
-                          ),
-                          if (_profile!.secondaryContactName != null &&
-                              _profile!.secondaryContactPhone != null) ...[
-                            const SizedBox(height: 8),
-                            OutlinedButton.icon(
-                              onPressed: () => PlatformService.openDialer(
-                                _profile!.secondaryContactPhone!,
-                              ),
-                              icon: const Icon(Icons.call_outlined),
-                              label: Text(
-                                'Call ${_profile!.secondaryContactName!}: ${_profile!.secondaryContactPhone!}',
-                              ),
-                            ),
-                          ],
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
 
             // Active Emergency & Location-Sharing Status
             if (active != null)

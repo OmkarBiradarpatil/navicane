@@ -47,7 +47,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             const Text(
-              'NAVICANE only requests foreground permissions required for active Bluetooth cane communication and emergency GPS.',
+              'NAVICANE requests Bluetooth, Always-On GPS, and Appear-on-Top permissions for continuous smart cane monitoring and tamper-checked emergency SOS.',
               style: TextStyle(fontSize: 14, color: NavicaneColors.inkSecondary),
             ),
             const SizedBox(height: 16),
@@ -64,11 +64,22 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
             ),
             const SizedBox(height: 12),
             _PermissionCard(
-              title: 'Foreground Location (Coarse & Precise GPS)',
+              title: 'Always-On Location (Allow All the Time)',
               explanation:
-                  'Used only while NAVICANE is open to attach fresh coordinates to SOS alerts and 10-minute sharing updates. Background location is never requested.',
-              grant: snap.locationForeground,
-              onRequest: permService.requestLocationPermission,
+                  'Required as "Allow all the time" so NAVICANE can acquire verified, non-mocked GPS coordinates for SOS alerts and live sharing even when minimized or locked.',
+              grant: snap.isLocationReady ? snap.locationAlways : snap.locationForeground,
+              onRequest: snap.isLocationReady
+                  ? permService.requestAlwaysLocationPermission
+                  : permService.requestLocationPermission,
+              onOpenSettings: permService.openAndroidSettings,
+            ),
+            const SizedBox(height: 12),
+            _PermissionCard(
+              title: 'Appear on Top (Display Over Other Apps)',
+              explanation:
+                  'Allows NAVICANE to surface automatically on top of other apps when connected to your smart cane or during fall confirmation and SOS alerts.',
+              grant: snap.appearOnTop,
+              onRequest: permService.requestAppearOnTopPermission,
               onOpenSettings: permService.openAndroidSettings,
             ),
             const SizedBox(height: 20),

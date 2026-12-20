@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/navicane_theme.dart';
@@ -20,6 +21,7 @@ class _CaregiversScreenState extends State<CaregiversScreen> {
   List<CaregiverSummary> _caregivers = const [];
   List<PendingInvitationItem> _sent = const [];
   List<PendingInvitationItem> _received = const [];
+  TelegramLinkOut? _generatedLink;
   String? _message;
   bool _isError = false;
 
@@ -97,17 +99,12 @@ class _CaregiversScreenState extends State<CaregiversScreen> {
     final api = context.read<NavicaneApiClient>();
     try {
       final link = await api.createTelegramLink(relationshipId);
-      if (link.deepLink != null) {
-        await launchUrl(
-          Uri.parse(link.deepLink!),
-          mode: LaunchMode.externalApplication,
-        );
-      }
       if (!mounted) return;
       setState(() {
+        _generatedLink = link;
         _busy = false;
         _message =
-            'Telegram link generated (${link.linkingCode}). Complete /start in @NavicaneCareBot, then refresh.';
+            'Telegram link generated (${link.linkingCode}). Share or open the link below in @NavicaneCareBot, then refresh.';
         _isError = false;
       });
     } catch (e) {
@@ -154,6 +151,101 @@ class _CaregiversScreenState extends State<CaregiversScreen> {
                             ? NavicaneColors.emergency
                             : NavicaneColors.success,
                         fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (_generatedLink != null) ...[
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'One-Time Telegram Linking Code',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Expires: ${_generatedLink!.expiresAt.toLocal()}',
+                            style: const TextStyle(
+                              color: NavicaneColors.inkSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SelectableText(
+                            '/start ${_generatedLink!.linkingCode}',
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (_generatedLink!.deepLink != null) ...[
+                            const SizedBox(height: 6),
+                            SelectableText(
+                              _generatedLink!.deepLink!,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: NavicaneColors.primary,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              if (_generatedLink!.deepLink != null)
+                                FilledButton.icon(
+                                  onPressed: () => launchUrl(
+                                    Uri.parse(_generatedLink!.deepLink!),
+                                    mode: LaunchMode.externalApplication,
+                                  ),
+                                  icon: const Icon(Icons.open_in_new, size: 16),
+                                  label: const Text('Open Telegram Bot'),
+                                ),
+                              if (_generatedLink!.deepLink != null)
+                                OutlinedButton.icon(
+                                  onPressed: () async {
+                                    await Clipboard.setData(
+                                      ClipboardData(
+                                          text: _generatedLink!.deepLink!),
+                                    );
+                                    if (!mounted) return;
+                                    setState(() {
+                                      _message = 'Telegram link copied.';
+                                      _isError = false;
+                                    });
+                                  },
+                                  icon: const Icon(Icons.copy, size: 16),
+                                  label: const Text('Copy Link'),
+                                ),
+                              OutlinedButton.icon(
+                                onPressed: () async {
+                                  await Clipboard.setData(
+                                    ClipboardData(
+                                      text:
+                                          '/start ${_generatedLink!.linkingCode}',
+                                    ),
+                                  );
+                                  if (!mounted) return;
+                                  setState(() {
+                                    _message = '/start command copied.';
+                                    _isError = false;
+                                  });
+                                },
+                                icon: const Icon(Icons.code, size: 16),
+                                label: const Text('Copy /start Code'),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
                   ),

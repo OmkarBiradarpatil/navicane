@@ -30,6 +30,19 @@ def create_linking_token(
     if rel.status != "active":
         raise ValueError("Caregiver relationship must be active before linking Telegram.")
 
+    existing_link = (
+        db.query(TelegramLink)
+        .filter(
+            TelegramLink.relationship_id == relationship_id,
+            TelegramLink.status == "LINKED",
+        )
+        .first()
+    )
+    if existing_link:
+        raise ValueError(
+            "A single Telegram device is already connected. Unlink it first before generating a new link."
+        )
+
     now = datetime.now(timezone.utc)
     # Revoke prior unconsumed LINK_PENDING tokens for this relationship
     (
@@ -39,7 +52,7 @@ def create_linking_token(
     )
 
     settings = get_settings()
-    raw_token = secrets.token_urlsafe(24)
+    raw_token = secrets.token_urlsafe(32)
     token_row = TelegramLinkToken(
         relationship_id=rel.id,
         user_id=rel.user_id,
@@ -149,6 +162,9 @@ def consume_linking_token(
         return False, "This linking code was already consumed.", None
 
     link = db.query(TelegramLink).filter(TelegramLink.relationship_id == rel.id).first()
+    if link and link.status == "LINKED":
+        db.rollback()
+        return False, "This caregiver slot is already connected to a single Telegram device.", None
     if link:
         link.telegram_user_id = str(telegram_user_id)
         link.telegram_chat_id = str(telegram_chat_id)

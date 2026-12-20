@@ -503,7 +503,7 @@ class VoiceManager extends ChangeNotifier {
       'fall_cancelled':
           'Okay. Emergency alert cancelled. NAVICANE is returning to normal monitoring.',
       'sos_activated':
-          'Emergency alert activated. Your emergency information is displayed on the screen. Please check the emergency contacts and ask for help to reach you.',
+          'Emergency alert activated. Check mobile for the emergency details.',
       'backend_accepted': 'Emergency session accepted by server.',
       'telegram_delivered': 'Telegram alert delivered to caregiver.',
       'telegram_failed':
@@ -528,7 +528,7 @@ class VoiceManager extends ChangeNotifier {
       'fall_cancelled':
           'ठीक है। आपातकालीन अलर्ट रद्द कर दिया गया है। नेविकेन सामान्य निगरानी पर लौट रहा है।',
       'sos_activated':
-          'आपातकालीन अलर्ट सक्रिय हो गया है। आपकी आपातकालीन जानकारी स्क्रीन पर दिखाई दे रही है। कृपया आपातकालीन संपर्क देखें और सहायता के लिए पास के लोगों से मदद माँगें।',
+          'आपातकालीन अलर्ट सक्रिय हो गया है। आपातकालीन विवरण के लिए मोबाइल देखें।',
       'backend_accepted': 'सर्वर द्वारा आपातकालीन सत्र स्वीकार कर लिया गया है।',
       'telegram_delivered': 'देखभालकर्ता को टेलीग्राम अलर्ट भेज दिया गया है।',
       'telegram_failed':
@@ -553,7 +553,7 @@ class VoiceManager extends ChangeNotifier {
       'fall_cancelled':
           'ಸರಿ. ತುರ್ತು ಎಚ್ಚರಿಕೆಯನ್ನು ರದ್ದುಗೊಳಿಸಲಾಗಿದೆ. ನ್ಯಾವಿಕೇನ್ ಸಾಮಾನ್ಯ ಮೇಲ್ವಿಚಾರಣೆಗೆ ಮರಳಿದೆ.',
       'sos_activated':
-          'ತುರ್ತು ಎಚ್ಚರಿಕೆ ಸಕ್ರಿಯಗೊಂಡಿದೆ. ನಿಮ್ಮ ತುರ್ತು ಮಾಹಿತಿಯನ್ನು ಪರದೆಯ ಮೇಲೆ ತೋರಿಸಲಾಗಿದೆ. ದಯವಿಟ್ಟು ತುರ್ತು ಸಂಪರ್ಕಗಳನ್ನು ಪರಿಶೀಲಿಸಿ ಮತ್ತು ಸಹಾಯಕ್ಕಾಗಿ ಹತ್ತಿರದವರ ನೆರವು ಕೇಳಿ.',
+          'ತುರ್ತು ಎಚ್ಚರಿಕೆ ಸಕ್ರಿಯಗೊಂಡಿದೆ. ತುರ್ತು ವಿವರಗಳಿಗಾಗಿ ಮೊಬೈಲ್ ಪರಿಶೀಲಿಸಿ.',
       'backend_accepted': 'ತುರ್ತು ಸೆಷನ್ ಅನ್ನು ಸರ್ವರ್ ಸ್ವೀಕರಿಸಿದೆ.',
       'telegram_delivered': 'ಆರೈಕೆದಾರರಿಗೆ ಟೆಲಿಗ್ರಾಮ್ ಎಚ್ಚರಿಕೆ ತಲುಪಿದೆ.',
       'telegram_failed':

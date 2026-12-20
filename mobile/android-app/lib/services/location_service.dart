@@ -101,7 +101,37 @@ class LocationService extends ChangeNotifier {
       final isApproxOnly = accuracyStatus == LocationAccuracyStatus.reduced;
 
       final pos = await _provider.getCurrentPosition(timeout);
+      if (pos.isMocked) {
+        _latest = const LocationSnapshot.unavailable(
+          errorReason: 'MOCK_LOCATION_REJECTED',
+        );
+        _statusMessage =
+            'Mock or spoofed GPS location detected and rejected for safety.';
+        return _latest;
+      }
+      final validCoords = pos.latitude.isFinite &&
+          pos.longitude.isFinite &&
+          pos.latitude >= -90.0 &&
+          pos.latitude <= 90.0 &&
+          pos.longitude >= -180.0 &&
+          pos.longitude <= 180.0 &&
+          !(pos.latitude == 0.0 && pos.longitude == 0.0) &&
+          pos.accuracy >= 0.0;
+      if (!validCoords) {
+        _latest = const LocationSnapshot.unavailable(
+          errorReason: 'INVALID_COORDINATES',
+        );
+        _statusMessage = 'Invalid GPS coordinates rejected.';
+        return _latest;
+      }
       final capturedAt = pos.timestamp.toUtc();
+      if (capturedAt.isAfter(_clock().add(const Duration(minutes: 5)))) {
+        _latest = const LocationSnapshot.unavailable(
+          errorReason: 'TAMPERED_TIMESTAMP',
+        );
+        _statusMessage = 'GPS timestamp integrity check failed.';
+        return _latest;
+      }
       final tier = LocationSnapshot.classifyAccuracy(
         pos.accuracy,
         isApproximateOnly: isApproxOnly,
