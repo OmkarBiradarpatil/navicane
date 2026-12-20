@@ -35,12 +35,14 @@ class _FakeLocProvider implements LocationPlatformProvider {
 
 class _MemoryPendingSosStore implements PendingSosStore {
   String? _value;
+  bool failWrites = false;
 
   @override
   Future<String?> read() async => _value;
 
   @override
   Future<void> write(String value) async {
+    if (failWrites) throw StateError('secure storage unavailable');
     _value = value;
   }
 
@@ -228,6 +230,28 @@ void main() {
       gw.sharingStatus = 'STOPPED';
       expect(await coordinator.sendForegroundLocationUpdate(), isFalse);
       expect(gw.locationCalls, 1);
+      coordinator.dispose();
+    });
+
+    test('keeps SOS retrying in memory and warns when secure queue storage fails', () async {
+      final loc = LocationService(provider: _FakeLocProvider());
+      final gw = _FakeGateway()..networkDown = true;
+      final store = _MemoryPendingSosStore()..failWrites = true;
+      final coordinator = SosCoordinator(
+        gateway: gw,
+        locationService: loc,
+        pendingSosStore: store,
+      );
+
+      await coordinator.triggerSos(
+        triggerSource: 'android_app',
+        idempotencyKey: 'offline-storage-failure',
+      );
+
+      expect(coordinator.phase, SosDeliveryPhase.unconfirmedOfflineRetrying);
+      expect(coordinator.pendingOfflineSos?.idempotencyKey, 'offline-storage-failure');
+      expect(await store.read(), isNull);
+      expect(coordinator.statusMessage, contains('Secure offline storage failed'));
       coordinator.dispose();
     });
   });
