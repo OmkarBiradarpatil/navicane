@@ -96,6 +96,8 @@ class FlutterTtsEngineAdapter implements TtsEngineAdapter {
 
   @override
   Future<void> speak(String text) async {
+    await _tts.setVolume(1.0);
+    await _tts.awaitSpeakCompletion(false);
     await _tts.speak(text);
   }
 

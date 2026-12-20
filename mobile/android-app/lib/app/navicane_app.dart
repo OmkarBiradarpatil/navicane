@@ -71,6 +71,7 @@ class _AppBootstrapShellState extends State<_AppBootstrapShell>
   bool _initializing = true;
   bool _onboardingDone = false;
   bool _permissionsStepDone = false;
+  bool _keepScreenOn = false;
   int _tabIndex = 0;
   DateTime _lastTelemetryForwardUtc = DateTime.fromMillisecondsSinceEpoch(0);
   EmergencyProfile? _cachedProfile;
@@ -296,6 +297,10 @@ class _AppBootstrapShellState extends State<_AppBootstrapShell>
         (sos.activeSession != null &&
             sos.activeSession!.isEmergencyActive &&
             sos.activeSession!.isSharingActive);
+    if (isFullScreenSos != _keepScreenOn) {
+      _keepScreenOn = isFullScreenSos;
+      PlatformService.setKeepScreenOn(isFullScreenSos);
+    }
     if (isFullScreenSos) {
       return const EmergencySosScreen(fullScreenEmergency: true);
     }

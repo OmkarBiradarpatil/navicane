@@ -384,9 +384,11 @@ class SosCoordinator extends ChangeNotifier {
 
   void _scheduleOfflineRetry() {
     _retryTimer?.cancel();
-    _retryTimer = Timer(const Duration(seconds: 15), () {
+    _retryTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (_pendingOfflineSos != null) {
         retryPendingSos();
+      } else {
+        _retryTimer?.cancel();
       }
     });
   }
@@ -400,7 +402,7 @@ class SosCoordinator extends ChangeNotifier {
 
   void _startStatusSyncLoop() {
     _statusSyncTimer?.cancel();
-    _statusSyncTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+    _statusSyncTimer = Timer.periodic(const Duration(seconds: 3), (_) {
       syncActiveSession();
     });
   }
@@ -462,7 +464,9 @@ class SosCoordinator extends ChangeNotifier {
         _tenMinuteTimer?.cancel();
         if (!updated.isEmergencyActive || updated.sharingStatus == 'STOPPED') {
           _statusSyncTimer?.cancel();
+          _phase = SosDeliveryPhase.idle;
           _statusMessage = 'Location sharing stopped by caregiver.';
+          await refreshHistory();
         }
       }
       await refreshDeliveries();

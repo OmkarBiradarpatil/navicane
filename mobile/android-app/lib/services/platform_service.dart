@@ -116,6 +116,18 @@ class PlatformService {
     }
   }
 
+  static Future<bool> setKeepScreenOn(bool enabled) async {
+    try {
+      final result = await _channel.invokeMethod<bool>(
+        'setKeepScreenOn',
+        {'enabled': enabled},
+      );
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<bool> openDialer(String phoneNumber) async {
     final cleaned = phoneNumber.replaceAll(RegExp(r'[^0-9+]'), '');
     if (cleaned.isEmpty) return false;
