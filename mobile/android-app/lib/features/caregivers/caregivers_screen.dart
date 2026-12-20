@@ -392,9 +392,21 @@ class _CaregiversScreenState extends State<CaregiversScreen> {
                             ],
                           ),
                           const SizedBox(height: 4),
-                          Text(cg.email),
+                          if (!cg.email.endsWith('@telegram.navicane.local'))
+                            Text(cg.email),
                           if (cg.telegramUsername != null)
-                            Text('Telegram: @${cg.telegramUsername}'),
+                            Text(
+                              'Linked Person: ${cg.telegramUsername!.contains(' ') ? cg.telegramUsername! : '@${cg.telegramUsername!}'}',
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                          if (cg.telegramStatus == 'LINKED')
+                            const SelectableText(
+                              'Linked Bot: https://t.me/NavicaneCareBot',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: NavicaneColors.primary,
+                              ),
+                            ),
                           const SizedBox(height: 10),
                           Wrap(
                             spacing: 8,

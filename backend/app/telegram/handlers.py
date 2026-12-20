@@ -152,7 +152,12 @@ def process_telegram_update(db: Session, *, update: dict, bot_client: TelegramBo
     chat = message.get("chat") or {}
     tg_user_id = str(from_user.get("id") or "")
     tg_chat_id = str(chat.get("id") or "")
-    tg_username = from_user.get("username")
+    tg_display_name = " ".join(
+        part.strip()
+        for part in [from_user.get("first_name") or "", from_user.get("last_name") or ""]
+        if part and part.strip()
+    )
+    tg_username = from_user.get("username") or (tg_display_name or None)
 
     if not text or not tg_user_id or not tg_chat_id:
         return {"ok": True, "ignored": True}

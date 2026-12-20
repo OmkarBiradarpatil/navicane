@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.audit.service import record_audit_event
 from app.core.config import get_settings
-from app.db.models import CaregiverRelationship, TelegramLink, TelegramLinkToken
+from app.db.models import CaregiverRelationship, TelegramLink, TelegramLinkToken, User
 
 
 def _hash_token(raw_token: str) -> str:
@@ -191,6 +191,14 @@ def consume_linking_token(
         entity_id=rel.id,
         action="TELEGRAM_LINKED",
     )
+    if telegram_username:
+        cg_user = db.get(User, rel.caregiver_user_id)
+        if (
+            cg_user
+            and cg_user.email.endswith("@telegram.navicane.local")
+            and cg_user.full_name == "Telegram Caregiver"
+        ):
+            cg_user.full_name = telegram_username
     db.commit()
     db.refresh(link)
     return True, "Telegram account linked to NAVICANE caregiver alerts.", link
