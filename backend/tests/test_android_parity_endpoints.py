@@ -183,3 +183,38 @@ def test_emergency_profile_crud_validation_and_sos_authz(client: TestClient):
         headers={"Authorization": f"Bearer {other_token}"},
     )
     assert denied.status_code == 403
+
+
+def test_logout_revokes_refresh_token(client: TestClient):
+    provisioned = client.post(
+        "/api/v1/auth/device-provision",
+        json={"device_identifier": "android-logout-001"},
+    )
+    assert provisioned.status_code == 201
+    data = provisioned.json()
+
+    logout = client.post(
+        "/api/v1/auth/logout",
+        headers={"Authorization": f"Bearer {data['token']}"},
+        json={"refresh_token": data["refresh_token"]},
+    )
+    assert logout.status_code == 200
+
+    refresh = client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": data["refresh_token"]},
+    )
+    assert refresh.status_code == 401
+
+
+def test_cors_preflight_allows_emergency_profile_put(client: TestClient):
+    response = client.options(
+        "/api/v1/profile/emergency",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "PUT",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    assert response.status_code == 200
+    assert "PUT" in response.headers.get("access-control-allow-methods", "")
