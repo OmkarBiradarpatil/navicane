@@ -88,6 +88,7 @@ class _AppBootstrapShellState extends State<_AppBootstrapShell>
 
     if (!mounted) return;
     final perm = context.read<PermissionService>();
+    final locationService = context.read<LocationService>();
     final api = context.read<NavicaneApiClient>();
     final ble = context.read<BleService>();
     final sos = context.read<SosCoordinator>();
@@ -116,7 +117,7 @@ class _AppBootstrapShellState extends State<_AppBootstrapShell>
     });
 
     ble.onValidatedSosEvent = (event) async {
-      final loc = context.read<LocationService>().latest;
+      final loc = locationService.latest;
       await PlatformService.stopFallVoiceListening();
       PlatformService.setFallVoiceResultHandler(null);
       await PlatformService.bringToFront();
