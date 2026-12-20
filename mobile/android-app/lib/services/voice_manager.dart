@@ -354,7 +354,19 @@ class VoiceManager extends ChangeNotifier {
         priority: VoicePriority.wall,
       );
     }
-    // OBSTACLE_APPROACHING and GROUND_POSSIBLE_* remain vibration-only, matching website.
+    if (event.startsWith('GROUND_POSSIBLE_DEPRESSION')) {
+      return (
+        phrase: _phrase('ground_depression'),
+        priority: VoicePriority.critical,
+      );
+    }
+    if (event.startsWith('GROUND_POSSIBLE_RAISED_SURFACE')) {
+      return (
+        phrase: _phrase('ground_raised'),
+        priority: VoicePriority.critical,
+      );
+    }
+    // OBSTACLE_APPROACHING remains vibration-only.
     return null;
   }
 
@@ -500,6 +512,8 @@ class VoiceManager extends ChangeNotifier {
       'wall_detected_right': 'Wall on your right.',
       'wall_ended_left': 'Wall ended on your left.',
       'wall_ended_right': 'Wall ended on your right.',
+      'ground_depression': 'Possible pothole or drop ahead.',
+      'ground_raised': 'Possible raised ground ahead.',
       'fall_prompt':
           "Possible fall detected. Are you okay? Tap I'm OK to cancel, or Send SOS Now.",
       'fall_cancelled':
@@ -525,6 +539,8 @@ class VoiceManager extends ChangeNotifier {
       'wall_detected_right': 'आपकी दाईं ओर दीवार है।',
       'wall_ended_left': 'आपकी बाईं ओर दीवार समाप्त हो गई है।',
       'wall_ended_right': 'आपकी दाईं ओर दीवार समाप्त हो गई है।',
+      'ground_depression': 'आगे संभावित गड्ढा या ढलान है।',
+      'ground_raised': 'आगे संभावित ऊँची सतह है।',
       'fall_prompt':
           'संभावित गिरावट का पता चला है। क्या आप ठीक हैं? रद्द करने के लिए मैं ठीक हूँ दबाएं, या अभी एसओएस भेजें।',
       'fall_cancelled':
@@ -550,6 +566,8 @@ class VoiceManager extends ChangeNotifier {
       'wall_detected_right': 'ನಿಮ್ಮ ಬಲಭಾಗದಲ್ಲಿ ಗೋಡೆ ಇದೆ.',
       'wall_ended_left': 'ನಿಮ್ಮ ಎಡಭಾಗದ ಗೋಡೆ ಮುಗಿದಿದೆ.',
       'wall_ended_right': 'ನಿಮ್ಮ ಬಲಭಾಗದ ಗೋಡೆ ಮುಗಿದಿದೆ.',
+      'ground_depression': 'ಮುಂದೆ ಗುಂಡಿ ಅಥವಾ ತಗ್ಗು ಇರುವ ಸಾಧ್ಯತೆ ಇದೆ.',
+      'ground_raised': 'ಮುಂದೆ ಎತ್ತರದ ನೆಲ ಇರುವ ಸಾಧ್ಯತೆ ಇದೆ.',
       'fall_prompt':
           'ಬಿದ್ದಿರುವ ಸಾಧ್ಯತೆ ಕಂಡುಬಂದಿದೆ. ನೀವು ಕ್ಷೇಮವಾಗಿದ್ದೀರಾ? ರದ್ದುಗೊಳಿಸಲು ನಾನು ಕ್ಷೇಮವಾಗಿದ್ದೇನೆ ಒತ್ತಿರಿ, ಅಥವಾ ಈಗಲೇ ಎಸ್‌ಒಎಸ್ ಕಳುಹಿಸಿ.',
       'fall_cancelled':
