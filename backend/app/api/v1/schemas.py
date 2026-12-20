@@ -160,6 +160,10 @@ class TelegramLinkIn(BaseModel):
     relationship_id: str
 
 
+class TelegramDirectLinkIn(BaseModel):
+    caregiver_name: str = Field(default="Telegram Caregiver", min_length=1, max_length=120)
+
+
 class TelegramLinkOut(BaseModel):
     relationship_id: str
     linking_code: str

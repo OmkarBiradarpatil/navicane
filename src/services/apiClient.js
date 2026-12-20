@@ -98,6 +98,8 @@ export const navicaneApi = {
   getTelegramStatus: () => apiRequest('/api/v1/telegram/status'),
   startTelegramLink: (relationship_id) =>
     apiRequest('/api/v1/telegram/link', { method: 'POST', body: { relationship_id } }),
+  startDirectTelegramLink: (caregiver_name = 'Telegram Caregiver') =>
+    apiRequest('/api/v1/telegram/direct-link', { method: 'POST', body: { caregiver_name } }),
   unlinkTelegram: (relationship_id) =>
     apiRequest(`/api/v1/telegram/unlink/${relationship_id}`, { method: 'POST' }),
   createSos: (payload) => apiRequest('/api/v1/sos', { method: 'POST', body: payload }),

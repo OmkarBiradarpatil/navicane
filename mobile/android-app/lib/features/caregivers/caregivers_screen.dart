@@ -16,6 +16,7 @@ class CaregiversScreen extends StatefulWidget {
 
 class _CaregiversScreenState extends State<CaregiversScreen> {
   final _emailCtrl = TextEditingController();
+  final _tgNameCtrl = TextEditingController();
   bool _loading = true;
   bool _busy = false;
   List<CaregiverSummary> _caregivers = const [];
@@ -34,6 +35,7 @@ class _CaregiversScreenState extends State<CaregiversScreen> {
   @override
   void dispose() {
     _emailCtrl.dispose();
+    _tgNameCtrl.dispose();
     super.dispose();
   }
 
@@ -86,6 +88,37 @@ class _CaregiversScreenState extends State<CaregiversScreen> {
       setState(() {
         _busy = false;
         _message = 'Invite failed: $e';
+        _isError = true;
+      });
+    }
+  }
+
+  Future<void> _directLinkTelegram() async {
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    final api = context.read<NavicaneApiClient>();
+    final label = _tgNameCtrl.text.trim().isEmpty
+        ? 'Telegram Caregiver'
+        : _tgNameCtrl.text.trim();
+    try {
+      final link = await api.createDirectTelegramLink(caregiverName: label);
+      _tgNameCtrl.clear();
+      await _refresh();
+      if (!mounted) return;
+      setState(() {
+        _generatedLink = link;
+        _busy = false;
+        _message =
+            'Direct @NavicaneCareBot link ready! Paste or open it in the caregiver\'s Telegram app (single device, one-time use).';
+        _isError = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _message = 'Direct Telegram link failed: $e';
         _isError = true;
       });
     }
@@ -251,6 +284,43 @@ class _CaregiversScreenState extends State<CaregiversScreen> {
                   ),
                   const SizedBox(height: 12),
                 ],
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Connect via Telegram Bot (No Email)',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Generate a direct @NavicaneCareBot link to paste in your caregiver\'s Telegram app. Connects one device once.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: NavicaneColors.inkSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _tgNameCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Caregiver Name (optional)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        FilledButton.icon(
+                          onPressed: _busy ? null : _directLinkTelegram,
+                          icon: const Icon(Icons.link),
+                          label: const Text('Generate NavicaneCareBot Link'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(16),

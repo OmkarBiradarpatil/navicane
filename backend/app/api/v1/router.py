@@ -53,6 +53,7 @@ from app.api.v1.schemas import (
     SOSCreateOut,
     SOSSessionOut,
     SOSStopOut,
+    TelegramDirectLinkIn,
     TelegramLinkIn,
     TelegramLinkOut,
     UserOut,
@@ -1066,6 +1067,58 @@ def start_telegram_link(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     return TelegramLinkOut(
         relationship_id=payload.relationship_id,
+        linking_code=raw_token,
+        status=token_row.status,
+        expires_at=token_row.expires_at,
+        deep_link=deep_link,
+    )
+
+
+@router.post("/telegram/direct-link", response_model=TelegramLinkOut, status_code=status.HTTP_201_CREATED, tags=["telegram"])
+def start_direct_telegram_link(
+    payload: TelegramDirectLinkIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not auth_rate_limiter.allow(f"tg_link:{current_user.id}"):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many linking requests.")
+
+    label = payload.caregiver_name.strip() or "Telegram Caregiver"
+    now = datetime.now(timezone.utc)
+    placeholder_email = f"tg-{secrets.token_hex(8)}@telegram.navicane.local"
+    cg_user = User(
+        email=placeholder_email,
+        password_hash=hash_password(secrets.token_urlsafe(32)),
+        full_name=label,
+        role="caregiver",
+        account_status="active",
+    )
+    db.add(cg_user)
+    db.flush()
+
+    rel = CaregiverRelationship(
+        user_id=current_user.id,
+        caregiver_user_id=cg_user.id,
+        status="active",
+        invited_at=now,
+        accepted_at=now,
+    )
+    db.add(rel)
+    db.flush()
+
+    try:
+        raw_token, token_row, deep_link = create_linking_token(
+            db, owner_user_id=current_user.id, relationship_id=rel.id
+        )
+    except PermissionError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    return TelegramLinkOut(
+        relationship_id=rel.id,
         linking_code=raw_token,
         status=token_row.status,
         expires_at=token_row.expires_at,

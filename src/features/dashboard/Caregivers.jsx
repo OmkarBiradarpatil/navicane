@@ -8,6 +8,7 @@ export default function Caregivers() {
   const [caregivers, setCaregivers] = useState([])
   const [invitations, setInvitations] = useState({ sent: [], received: [] })
   const [tgMeta, setTgMeta] = useState(null)
+  const [tgName, setTgName] = useState('')
   const [email, setEmail] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -62,6 +63,20 @@ export default function Caregivers() {
     setError('')
     try {
       const res = await navicaneApi.startTelegramLink(relationshipId)
+      setLinkResult(res)
+      await load()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function handleDirectTelegramLink(e) {
+    e.preventDefault()
+    setError('')
+    try {
+      const label = tgName.trim() || 'Telegram Caregiver'
+      const res = await navicaneApi.startDirectTelegramLink(label)
+      setTgName('')
       setLinkResult(res)
       await load()
     } catch (err) {
@@ -137,12 +152,46 @@ export default function Caregivers() {
               </button>
             </div>
             {linkResult.deep_link && (
-              <a href={linkResult.deep_link} target="_blank" rel="noreferrer" className="btn btn-primary" style={{ marginTop: 10 }}>
-                Open Telegram Bot
-              </a>
+              <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <code style={{ fontSize: 12, padding: '6px 10px', wordBreak: 'break-all' }}>{linkResult.deep_link}</code>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ width: 'auto', minHeight: 38, padding: '0 12px', fontSize: 13 }}
+                    onClick={() => copyCode(linkResult.deep_link)}
+                  >
+                    <Copy size={15} /> Copy Bot Link
+                  </button>
+                </div>
+                <a href={linkResult.deep_link} target="_blank" rel="noreferrer" className="btn btn-primary">
+                  Open @NavicaneCareBot in Telegram
+                </a>
+              </div>
             )}
           </div>
         )}
+
+        <form onSubmit={handleDirectTelegramLink} className="card" style={{ marginBottom: 16 }}>
+          <div className="section-label" style={{ marginTop: 0 }}>Connect Caregiver via Telegram Bot (No Email Needed)</div>
+          <p className="hint" style={{ marginTop: 0 }}>
+            Generate a direct one-time @NavicaneCareBot link to paste into your caregiver&apos;s Telegram app. Connects one device only.
+          </p>
+          <div className="field">
+            <label htmlFor="cg-tg-name">Caregiver name (optional)</label>
+            <input
+              id="cg-tg-name"
+              type="text"
+              className="input"
+              value={tgName}
+              onChange={(e) => setTgName(e.target.value)}
+              placeholder="e.g. Mom, Brother, Caregiver"
+            />
+          </div>
+          <button type="submit" className="btn btn-primary">
+            <Link2 size={18} /> Generate NavicaneCareBot Link
+          </button>
+        </form>
 
         <form onSubmit={handleInvite} className="card" style={{ marginBottom: 16 }}>
           <div className="section-label" style={{ marginTop: 0 }}>Invite Caregiver</div>

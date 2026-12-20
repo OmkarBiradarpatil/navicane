@@ -371,6 +371,17 @@ class NavicaneApiClient extends ChangeNotifier {
     return TelegramLinkOut.fromJson(json as Map<String, dynamic>);
   }
 
+  Future<TelegramLinkOut> createDirectTelegramLink({
+    String caregiverName = 'Telegram Caregiver',
+  }) async {
+    final json = await _requestJson(
+      'POST',
+      '/api/v1/telegram/direct-link',
+      body: {'caregiver_name': caregiverName},
+    );
+    return TelegramLinkOut.fromJson(json as Map<String, dynamic>);
+  }
+
   Future<void> unlinkTelegram(String relationshipId) async {
     await _requestJson(
       'POST',
