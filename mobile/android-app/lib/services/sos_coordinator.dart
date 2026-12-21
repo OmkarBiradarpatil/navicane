@@ -236,7 +236,7 @@ class SosCoordinator extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _persistPendingSos(PendingSosSubmission? submission) async {
+  Future<bool> _persistPendingSos(PendingSosSubmission? submission) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       if (submission == null) {
@@ -246,7 +246,10 @@ class SosCoordinator extends ChangeNotifier {
         await _pendingSosStore.write(jsonEncode(submission.toJson()));
       }
       await prefs.remove(_legacyPendingSosKey);
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   void setSharingConsent(bool granted) {
@@ -328,8 +331,16 @@ class SosCoordinator extends ChangeNotifier {
   }
 
   Future<void> _submitPendingSos(PendingSosSubmission submission) async {
+    // Persist the alert before network I/O so process termination during the
+    // request cannot silently discard an unconfirmed emergency.
+    _pendingOfflineSos = submission;
     _phase = SosDeliveryPhase.submitting;
-    _statusMessage = 'Sending SOS to NAVICANE backend...';
+    _statusMessage = 'Saving SOS securely before sending...';
+    notifyListeners();
+    final savedBeforeSend = await _persistPendingSos(submission);
+    _statusMessage = savedBeforeSend
+        ? 'Sending SOS to NAVICANE backend...'
+        : 'Secure offline storage is unavailable; attempting immediate SOS delivery.';
     notifyListeners();
 
     try {
@@ -359,24 +370,30 @@ class SosCoordinator extends ChangeNotifier {
       }
       notifyListeners();
     } on ApiException catch (e) {
+      final durablyQueued =
+          savedBeforeSend || await _persistPendingSos(submission);
+      _pendingOfflineSos = submission;
       if (e.isNetworkError) {
-        _pendingOfflineSos = submission;
-        await _persistPendingSos(submission);
         _phase = SosDeliveryPhase.unconfirmedOfflineRetrying;
-        _statusMessage =
-            'Emergency delivery NOT confirmed (network unavailable). Retrying safely with same session key.';
+        _statusMessage = durablyQueued
+            ? 'Emergency delivery NOT confirmed (network unavailable). Retrying safely with the same session key.'
+            : 'Emergency delivery NOT confirmed. Secure offline storage failed; keep the app open while it retries.';
         _scheduleOfflineRetry();
       } else {
         _phase = SosDeliveryPhase.failed;
-        _statusMessage = 'SOS submission rejected: ${e.message}';
+        _statusMessage = durablyQueued
+            ? 'SOS submission rejected: ${e.message} The unconfirmed alert is saved securely for retry.'
+            : 'SOS submission rejected: ${e.message} The unconfirmed alert could not be saved; keep the app open.';
       }
       notifyListeners();
     } catch (_) {
+      final durablyQueued =
+          savedBeforeSend || await _persistPendingSos(submission);
       _pendingOfflineSos = submission;
-      await _persistPendingSos(submission);
       _phase = SosDeliveryPhase.unconfirmedOfflineRetrying;
-      _statusMessage =
-          'Emergency delivery NOT confirmed. Retrying safely.';
+      _statusMessage = durablyQueued
+          ? 'Emergency delivery NOT confirmed. Retrying safely with the same session key.'
+          : 'Emergency delivery NOT confirmed. Secure offline storage failed; keep the app open while it retries.';
       _scheduleOfflineRetry();
       notifyListeners();
     }

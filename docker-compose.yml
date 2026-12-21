@@ -32,7 +32,7 @@ services:
       context: ./backend
     restart: unless-stopped
     env_file:
-      - ./backend/.env.example
+      - ./backend/.env
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-navicane}:${POSTGRES_PASSWORD:-navicane}@postgres:5432/${POSTGRES_DB:-navicane}
       REDIS_URL: redis://redis:6379/0
@@ -50,7 +50,7 @@ services:
       context: ./backend
     restart: unless-stopped
     env_file:
-      - ./backend/.env.example
+      - ./backend/.env
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-navicane}:${POSTGRES_PASSWORD:-navicane}@postgres:5432/${POSTGRES_DB:-navicane}
       REDIS_URL: redis://redis:6379/0

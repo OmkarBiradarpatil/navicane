@@ -168,8 +168,12 @@ class NavicaneApiClient extends ChangeNotifier {
 
   Future<void> logout() async {
     try {
-      if (_accessToken != null && isConfigured) {
-        await _requestJson('POST', '/api/v1/auth/logout', body: {});
+      if (_accessToken != null && _refreshToken != null && isConfigured) {
+        await _requestJson(
+          'POST',
+          '/api/v1/auth/logout',
+          body: {'refresh_token': _refreshToken},
+        );
       }
     } catch (_) {
       // Clear local credentials even if server is offline.
